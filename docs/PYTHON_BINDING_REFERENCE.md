@@ -371,17 +371,20 @@ against the analytical weight and bias changes. The zero input isolates the
 bias. The two nonzero inputs distinguish the two weight changes. The continuation
 check covers a single linear sample in the same build.
 
-### Check activation after load
+### Check activation in a fresh Python process
 
 Use a separate one-neuron model to check that save/load preserves Sigmoid.
 At zero input, the linear prediction equals the bias. One linear training
 step at rate 1 sets that bias to approximately −1. Switching to Sigmoid gives
 a prediction near 0.269, which distinguishes the saved activation from the
-default linear activation.
+default linear activation. Reload the file in a fresh interpreter using the same
+extension build to verify that the prediction can be recovered from disk alone.
 
 ```python
 import math
 import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -401,17 +404,38 @@ model.set_activation_function(0, nn.ActivationFunctionType.Sigmoid)
 expected = 1.0 / (1.0 + math.exp(-logit))
 assert math.isclose(model.get_output().get(0, 0), expected, abs_tol=1e-6)
 
+check_saved_model = """
+import math
+import sys
+from pathlib import Path
+
+extension = Path(sys.argv[1])
+sys.path.insert(0, str(extension.parent))
+import pyneuronet as nn
+
+assert Path(nn.__file__).resolve() == extension
+restored = nn.NeuroNet.load_model("sigmoid.json")
+assert restored.set_input(nn.Matrix([[0.0]]))
+prediction = restored.get_output()
+assert (prediction.rows(), prediction.cols()) == (1, 1)
+actual = prediction.get(0, 0)
+expected = float(sys.argv[2])
+assert math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-6), (actual, expected)
+"""
+extension = Path(nn.__file__).resolve()
+
 previous_directory = Path.cwd()
 with tempfile.TemporaryDirectory() as directory:
     try:
         os.chdir(directory)
         assert model.save_model("sigmoid.json")
-        restored_sigmoid = nn.NeuroNet.load_model("sigmoid.json")
-        assert restored_sigmoid.set_input(zero_input)
-        actual = restored_sigmoid.get_output().get(0, 0)
-        assert math.isclose(actual, expected, abs_tol=1e-6), (actual, expected)
     finally:
         os.chdir(previous_directory)
+    subprocess.run(
+        [sys.executable, "-I", "-c", check_saved_model, str(extension), str(expected)],
+        cwd=directory,
+        check=True,
+    )
 ```
 
 ## Limits
