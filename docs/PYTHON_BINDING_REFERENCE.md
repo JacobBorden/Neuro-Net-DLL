@@ -371,14 +371,16 @@ against the analytical weight and bias changes. The zero input isolates the
 bias. The two nonzero inputs distinguish the two weight changes. The continuation
 check covers a single linear sample in the same build.
 
-### Check activation in a fresh Python process
+### Check weight, bias, and activation in a fresh Python process
 
-Use a separate one-neuron model to check that save/load preserves Sigmoid.
-At zero input, the linear prediction equals the bias. One linear training
-step at rate 1 sets that bias to approximately −1. Switching to Sigmoid gives
-a prediction near 0.269, which distinguishes the saved activation from the
-default linear activation. Reload the file in a fresh interpreter using the same
-extension build to verify that the prediction can be recovered from disk alone.
+Use a separate one-neuron model with a weight of 2 and a bias of −1.
+In linear mode, training once at input 1 with learning rate 1 changes the
+weight by the prediction error (target minus prediction). Choosing the
+initial bias plus 2 as the target sets the weight to 2. A second step at
+input 0 sets the bias to −1 without changing the weight. After switching
+to Sigmoid, inputs 0 and 1 should give predictions near 0.269 and 0.731.
+Reload the file in a fresh interpreter using the same extension build
+and check both predictions.
 
 ```python
 import math
@@ -395,14 +397,22 @@ model.set_input_size(1)
 assert model.resize_layer(0, 1)
 model.set_activation_function(0, getattr(nn.ActivationFunctionType, "None"))
 zero_input = nn.Matrix([[0.0]])
-model.train([zero_input], [nn.Matrix([[-1.0]])], 1.0, 1)
+one_input = nn.Matrix([[1.0]])
 assert model.set_input(zero_input)
-logit = model.get_output().get(0, 0)
-assert math.isclose(logit, -1.0, rel_tol=0.0, abs_tol=1e-6)
+initial_bias = model.get_output().get(0, 0)
+
+model.train([one_input], [nn.Matrix([[initial_bias + 2.0]])], 1.0, 1)
+model.train([zero_input], [nn.Matrix([[-1.0]])], 1.0, 1)
+for sample, expected_logit in ((zero_input, -1.0), (one_input, 1.0)):
+    assert model.set_input(sample)
+    logit = model.get_output().get(0, 0)
+    assert math.isclose(logit, expected_logit, rel_tol=0.0, abs_tol=1e-6)
 
 model.set_activation_function(0, nn.ActivationFunctionType.Sigmoid)
-expected = 1.0 / (1.0 + math.exp(-logit))
-assert math.isclose(model.get_output().get(0, 0), expected, abs_tol=1e-6)
+expected = [1.0 / (1.0 + math.exp(-logit)) for logit in (-1.0, 1.0)]
+for sample, value in zip((zero_input, one_input), expected):
+    assert model.set_input(sample)
+    assert math.isclose(model.get_output().get(0, 0), value, rel_tol=0.0, abs_tol=1e-6)
 
 check_saved_model = """
 import math
@@ -415,12 +425,12 @@ import pyneuronet as nn
 
 assert Path(nn.__file__).resolve() == extension
 restored = nn.NeuroNet.load_model("sigmoid.json")
-assert restored.set_input(nn.Matrix([[0.0]]))
-prediction = restored.get_output()
-assert (prediction.rows(), prediction.cols()) == (1, 1)
-actual = prediction.get(0, 0)
-expected = float(sys.argv[2])
-assert math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-6), (actual, expected)
+for feature, expected in zip((0.0, 1.0), map(float, sys.argv[2:])):
+    assert restored.set_input(nn.Matrix([[feature]]))
+    prediction = restored.get_output()
+    assert (prediction.rows(), prediction.cols()) == (1, 1)
+    actual = prediction.get(0, 0)
+    assert math.isclose(actual, expected, rel_tol=0.0, abs_tol=1e-6), (feature, actual, expected)
 """
 extension = Path(nn.__file__).resolve()
 
@@ -432,7 +442,7 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         os.chdir(previous_directory)
     subprocess.run(
-        [sys.executable, "-I", "-c", check_saved_model, str(extension), str(expected)],
+        [sys.executable, "-I", "-c", check_saved_model, str(extension), *map(str, expected)],
         cwd=directory,
         check=True,
     )
