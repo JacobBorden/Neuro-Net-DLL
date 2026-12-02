@@ -448,6 +448,32 @@ with tempfile.TemporaryDirectory() as directory:
     )
 ```
 
+## Run the examples from a staged Linux install
+
+From the repository root, configure a fresh Release build with the Python
+interpreter you will use to run the examples. Set a relative install destination
+for the extension so it lands in `python/` under the temporary prefix.
+
+```sh
+(
+    set -eu
+    python=$(command -v python3.11)
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    cmake -S . -B "$stage/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DPYTHON_EXECUTABLE="$python" -DNEURONET_PYTHON_INSTALL_DIR:PATH=python
+    cmake --build "$stage/build" --parallel 4
+    cmake --install "$stage/build" --prefix "$stage/install"
+    OMP_NUM_THREADS=1 PYNEURONET_BUILD_DIR="$stage/install/python" \
+        "$python" -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+)
+```
+
+`PYNEURONET_BUILD_DIR` tells the reference runner where to find the extension.
+Here it points to the staged install. The runner verifies the imported module's
+path and executes the training and reload examples against that installation.
+This procedure checks a local Linux install for the selected interpreter.
+
 ## Limits
 
 This binding exposes no seed setter, direct weight/bias access, loss selector,
