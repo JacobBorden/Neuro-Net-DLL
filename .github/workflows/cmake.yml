@@ -23,7 +23,7 @@ jobs:
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
-      run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
+      run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DNEURONET_PYTHON_INSTALL_DIR:PATH=python
 
     - name: Build
       # Build your program with the given configuration
@@ -34,6 +34,22 @@ jobs:
       # Execute tests defined by the CMake configuration.
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
       run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
+
+    - name: Verify the staged Python extension
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        OMP_NUM_THREADS: 1
+      run: |
+        python="$(sed -n 's/^PYTHON_EXECUTABLE:[^=]*=//p' build/CMakeCache.txt)"
+        if [[ ! -x "$python" ]]; then
+          echo "CMake did not record an executable PYTHON_EXECUTABLE" >&2
+          exit 1
+        fi
+        stage="$(mktemp -d "$RUNNER_TEMP/neuronet-python.XXXXXX")"
+        cmake --install build --config "$BUILD_TYPE" --prefix "$stage"
+        PYNEURONET_BUILD_DIR="$stage/python" "$python" -I -S -O \
+          tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
 
   doxygen:
     needs: build
