@@ -35,7 +35,7 @@ jobs:
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
       run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
 
-    - name: Verify the staged Python extension
+    - name: Verify the staged Python extension (Linux)
       if: runner.os == 'Linux'
       shell: bash
       env:
@@ -50,6 +50,29 @@ jobs:
         cmake --install build --config "$BUILD_TYPE" --prefix "$stage"
         PYNEURONET_BUILD_DIR="$stage/python" "$python" -I -S -O \
           tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+
+    - name: Verify the staged Python extension (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        OMP_NUM_THREADS: 1
+      run: |
+        $interpreterEntry = Select-String -LiteralPath build/CMakeCache.txt -Pattern '^PYTHON_EXECUTABLE:[^=]*=(.+)$'
+        if ($null -eq $interpreterEntry) {
+          throw 'CMake did not record PYTHON_EXECUTABLE'
+        }
+        $python = $interpreterEntry.Matches[0].Groups[1].Value
+        if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+          throw 'CMake did not record an available PYTHON_EXECUTABLE'
+        }
+        $stage = Join-Path $env:RUNNER_TEMP ('neuronet-python.' + [guid]::NewGuid())
+        cmake --install build --config $env:BUILD_TYPE --prefix $stage
+        if ($LASTEXITCODE -ne 0) {
+          exit $LASTEXITCODE
+        }
+        $env:PYNEURONET_BUILD_DIR = Join-Path $stage python
+        & $python -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+        exit $LASTEXITCODE
 
   doxygen:
     needs: build
