@@ -448,6 +448,64 @@ with tempfile.TemporaryDirectory() as directory:
     )
 ```
 
+### Load a dense model written by an earlier revision
+
+This one-layer Sigmoid model was saved by the C++ library at
+`a40b27d2d1fa35be7de7e1b1d68d69b44d58492f` with input size 2, output size 2,
+row-major weights `[2, -1, 0.5, 3]`, and biases `[-1, 0.25]`.
+The file has no format version field. Keep the fixture fixed so this example
+checks a previously written model even if the current writer changes.
+
+For input `[0, 0]`, the logits are the two biases. For `[1, -1]`,
+the logits are `[0.5, -3.75]`. Both inputs check the output shape and
+the Sigmoid of each independently calculated logit. Use a temporary working
+directory because the loader requires a relative filename.
+
+```python
+import math
+import os
+import tempfile
+from pathlib import Path
+
+import pyneuronet as nn
+
+saved_model = (
+    '{"layers": [{"biases": {"data": [-1, 0.250000], "cols": 2, "rows": 1}, '
+    '"activation_function": "Sigmoid", '
+    '"weights": {"data": [2, -1, 0.500000, 3], "cols": 2, "rows": 2}, '
+    '"layer_size": 2, "input_size": 2}], '
+    '"layer_count": 1, "input_size": 2}'
+)
+
+previous_directory = Path.cwd()
+with tempfile.TemporaryDirectory() as directory:
+    try:
+        os.chdir(directory)
+        filename = Path("master_dense.json")
+        filename.write_text(saved_model, encoding="utf-8")
+        restored = nn.NeuroNet.load_model(str(filename))
+    finally:
+        os.chdir(previous_directory)
+
+for features, logits in (
+    ([0.0, 0.0], [-1.0, 0.25]),
+    ([1.0, -1.0], [0.5, -3.75]),
+):
+    assert restored.set_input(nn.Matrix([features]))
+    prediction = restored.get_output()
+    assert (prediction.rows(), prediction.cols()) == (1, 2)
+    for column, logit in enumerate(logits):
+        expected_value = 1.0 / (1.0 + math.exp(-logit))
+        actual_value = prediction.get(0, column)
+        assert math.isclose(actual_value, expected_value, rel_tol=0.0, abs_tol=1e-6), (
+            features, column, actual_value, expected_value
+        )
+```
+
+This fixture covers one dense JSON file from the revision above. Other model
+files, newer files loaded by older readers, and binary extensions built for
+other interpreters each require separate compatibility evidence.
+
 ## Run the examples from a staged Linux install
 
 From the repository root, configure a fresh Release build with the Python
