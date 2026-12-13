@@ -83,8 +83,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
       - name: Run Doxygen
         run: doxygen Doxyfile
+      - name: Record Doxygen file hashes
+        run: python tests/check_doxygen_artifact.py record docs/api
       - name: Upload Doxygen documentation
         uses: actions/upload-artifact@v4
         with:
           name: doxygen-html-docs
           path: docs/api
+
+  doxygen-windows:
+    needs: doxygen
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Doxygen documentation
+        uses: actions/download-artifact@v4
+        with:
+          name: doxygen-html-docs
+          path: doxygen-html-docs
+      - name: Verify extracted Doxygen documentation
+        run: python tests/check_doxygen_artifact.py verify doxygen-html-docs
