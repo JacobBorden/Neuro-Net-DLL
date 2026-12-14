@@ -502,9 +502,67 @@ for features, logits in (
         )
 ```
 
-This fixture covers one dense JSON file from the revision above. Other model
-files, newer files loaded by older readers, and binary extensions built for
-other interpreters each require separate compatibility evidence.
+### Read a two-layer model from before the JSON refactor
+
+The C++ writer at `8125eabc579b560530f26186908477c65f79ccb2` saved the
+following file with `save_model`. Both this writer and the one above report
+project version `0.1.0`. Use their commit IDs to distinguish them because
+neither file records a format version.
+
+The first layer maps two inputs to three ReLU outputs. The second layer
+computes `2h₁ − 3h₂ + 0.5h₃ − 1.25` with no activation. The table gives
+the hidden values by hand and the predictions recorded from the C++ writer.
+
+| Input | After ReLU | Prediction |
+| --- | --- | ---: |
+| `[0, 0]` | `[0.5, 0, 0]` | −0.25 |
+| `[1, 0]` | `[1.5, 0, 1.5]` | 2.5 |
+| `[0, 2]` | `[0, 1, 1.5]` | −3.5 |
+
+```python
+import os
+import tempfile
+from pathlib import Path
+
+import pyneuronet as nn
+
+legacy_model = (
+    '{"layers": [{"biases": {"data": [0.500000, -1, -0.500000], "cols": 3, "rows": 1}, '
+    '"activation_function": "ReLU", '
+    '"weights": {"data": [1, -1, 2, -2, 1, 1], "cols": 3, "rows": 2}, '
+    '"layer_size": 3, "input_size": 2}, '
+    '{"biases": {"data": [-1.250000], "cols": 1, "rows": 1}, '
+    '"activation_function": "None", '
+    '"weights": {"data": [2, -3, 0.500000], "cols": 1, "rows": 3}, '
+    '"layer_size": 1, "input_size": 3}], "layer_count": 2, "input_size": 2}'
+)
+
+previous_directory = Path.cwd()
+with tempfile.TemporaryDirectory() as directory:
+    try:
+        os.chdir(directory)
+        filename = Path("legacy.json")
+        filename.write_text(legacy_model, encoding="utf-8")
+        restored = nn.NeuroNet.load_model(str(filename))
+    finally:
+        os.chdir(previous_directory)
+
+# All inputs, parameters and intermediate values here are exact binary fractions.
+for features, expected in (
+    ([0.0, 0.0], -0.25),
+    ([1.0, 0.0], 2.5),
+    ([0.0, 2.0], -3.5),
+):
+    assert restored.set_input(nn.Matrix([features]))
+    prediction = restored.get_output()
+    assert (prediction.rows(), prediction.cols()) == (1, 1)
+    actual = prediction.get(0, 0)
+    assert actual == expected, (features, actual, expected)
+```
+
+These checks cover two specific dense JSON files. Other models, newer files
+loaded by older readers, and binary extensions built for other interpreters
+each require separate compatibility evidence.
 
 ## Run the examples from a staged Linux install
 
