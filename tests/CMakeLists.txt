@@ -38,6 +38,10 @@ gtest_discover_tests(runTests)
 
 if(PYTHON_EXECUTABLE)
     add_test(
+        NAME doxygen_namespace_links
+        COMMAND ${PYTHON_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_doxygen_artifact.py
+    )
+    add_test(
         NAME pyneuronet_python
         COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_pyneuronet.py
     )

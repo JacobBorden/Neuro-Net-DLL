@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+from html.parser import HTMLParser
 from pathlib import Path
 
 
@@ -27,11 +28,38 @@ def inventory(root):
     return hashes
 
 
+class NamespaceIndex(HTMLParser):
+    """Collect destinations by visible label, preserving namespace case."""
+
+    def __init__(self):
+        super().__init__()
+        self.targets = {}
+        self.href = None
+        self.text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.href = dict(attrs).get("href")
+            self.text = []
+
+    def handle_data(self, data):
+        if self.href is not None:
+            self.text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.href is not None:
+            label = "".join(self.text).strip()
+            self.targets.setdefault(label, set()).add(self.href)
+            self.href = None
+
+
 def check_namespace_links(root):
-    index = (root / "namespaces.html").read_text(encoding="utf-8")
+    index = NamespaceIndex()
+    index.feed((root / "namespaces.html").read_text(encoding="utf-8"))
+    index.close()
     for filename, namespace in NAMESPACE_PAGES.items():
         page = (root / filename).read_text(encoding="utf-8")
-        if f'href="{filename}"' not in index or f"{namespace} Namespace Reference</title>" not in page:
+        if index.targets.get(namespace) != {filename} or f"{namespace} Namespace Reference</title>" not in page:
             raise SystemExit(f"Missing or incorrect namespace index link or page: {namespace}")
 
 
