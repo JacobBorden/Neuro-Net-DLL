@@ -590,6 +590,21 @@ Here it points to the staged install. The runner verifies the imported module's
 path and executes the training and reload examples against that installation.
 This procedure checks a local Linux install for the selected interpreter.
 
+## What the Linux archive check covers
+
+Linux CI omits the `NEURONET_PYTHON_INSTALL_DIR` override above to exercise
+the default layout used by the release workflow. It runs the examples from
+a staged install, then builds a TGZ with CPack and extracts it into a separate
+empty directory. The second run looks under the archive's top-level directory
+for the interpreter's relative `platlib` path (for example,
+`lib64/python3.11/site-packages`). A missing extension there fails the check
+even when the build tree and staged install both contain working copies.
+
+The runner explicitly selects that directory and uses the build interpreter
+on the same host. This checks the archived extension and its layout. Automatic
+discovery on a fresh machine, runtime dependencies, and clean DEB and RPM
+installs still require separate tests.
+
 ## Limits
 
 This binding exposes no seed setter, direct weight/bias access, loss selector,
