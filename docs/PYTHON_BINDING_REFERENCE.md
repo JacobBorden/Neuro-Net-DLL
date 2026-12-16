@@ -590,7 +590,7 @@ Here it points to the staged install. The runner verifies the imported module's
 path and executes the training and reload examples against that installation.
 This procedure checks a local Linux install for the selected interpreter.
 
-## What the Linux archive check covers
+## What the Linux archive checks cover
 
 Linux CI omits the `NEURONET_PYTHON_INSTALL_DIR` override above to exercise
 the default layout used by the release workflow. It runs the examples from
@@ -600,10 +600,17 @@ for the interpreter's relative `platlib` path (for example,
 `lib64/python3.11/site-packages`). A missing extension there fails the check
 even when the build tree and staged install both contain working copies.
 
-The runner explicitly selects that directory and uses the build interpreter
-on the same host. This checks the archived extension and its layout. Automatic
-discovery on a fresh machine, runtime dependencies, and clean DEB and RPM
-installs still require separate tests.
+CI also requires CPack to produce exactly one Debian package. It checks
+the `Package` field against `neuronet`, the version against the CMake project
+version and the architecture against `dpkg --print-architecture`. It reports
+any declared dependencies and uses `dpkg-deb --extract` to unpack the payload
+into a new directory. The examples must run from the extension under
+`usr/<platlib>` inside that directory.
+
+Both archive checks explicitly select the extension directory and use the
+build interpreter on the same host. Extraction skips package installation
+and dependency resolution. Automatic import on a fresh machine and clean
+DEB and RPM installs still require separate tests.
 
 ## Limits
 

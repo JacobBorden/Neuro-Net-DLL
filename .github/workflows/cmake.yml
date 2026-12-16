@@ -38,7 +38,7 @@ jobs:
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
       run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
 
-    - name: Verify the staged and TGZ Python extensions (Linux)
+    - name: Verify the staged, TGZ and DEB Python extensions (Linux)
       if: runner.os == 'Linux'
       shell: bash
       env:
@@ -72,6 +72,26 @@ jobs:
         tar -xzf "${archives[0]}" -C "$stage/extracted"
         root="$(basename "${archives[0]}" .tar.gz)"
         verify_install "$stage/extracted/$root"
+
+        cpack --config build/CPackConfig.cmake -G DEB -C "$BUILD_TYPE" -B "$stage/packages"
+        debs=("$stage/packages"/*.deb)
+        if [[ ${#debs[@]} -ne 1 || ! -f "${debs[0]}" ]]; then
+          echo "Expected exactly one CPack DEB package" >&2
+          exit 1
+        fi
+        deb="${debs[0]}"
+        version="$(sed -n 's/^CMAKE_PROJECT_VERSION:[^=]*=//p' build/CMakeCache.txt)"
+        arch="$(dpkg --print-architecture)"
+        dpkg-deb --field "$deb" Package Version Architecture Depends
+        if [[ -z "$version" || -z "$arch" ||
+              "$(dpkg-deb --field "$deb" Package)" != neuronet ||
+              "$(dpkg-deb --field "$deb" Version)" != "$version" ||
+              "$(dpkg-deb --field "$deb" Architecture)" != "$arch" ]]; then
+          echo "Expected neuronet $version for $arch" >&2
+          exit 1
+        fi
+        dpkg-deb --extract "$deb" "$stage/deb"
+        verify_install "$stage/deb/usr"
 
     - name: Verify the staged Python extension (Windows)
       if: runner.os == 'Windows'
