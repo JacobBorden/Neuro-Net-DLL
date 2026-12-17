@@ -607,10 +607,17 @@ any declared dependencies and uses `dpkg-deb --extract` to unpack the payload
 into a new directory. The examples must run from the extension under
 `usr/<platlib>` inside that directory.
 
-Both archive checks explicitly select the extension directory and use the
-build interpreter on the same host. Extraction skips package installation
-and dependency resolution. Automatic import on a fresh machine and clean
-DEB and RPM installs still require separate tests.
+The Linux job then installs the same DEB as an unprivileged user under a
+temporary root with a private dpkg database. On Ubuntu, a copy of the runner's
+package status and file lists lets dpkg check declared dependencies against
+the build host. CI checks the installed state, version and architecture, runs
+the examples from that root's `usr/<platlib>`, then purges `neuronet`. The
+package record and all files under the temporary `usr` must be gone.
+
+These checks explicitly select the extension directory and use Python and
+runtime libraries from the build host. A successful run cannot detect missing
+dependency declarations or prove automatic import on a fresh machine. Clean
+DEB and RPM installation on target systems still needs separate testing.
 
 ## Limits
 

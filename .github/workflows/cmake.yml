@@ -93,6 +93,40 @@ jobs:
         dpkg-deb --extract "$deb" "$stage/deb"
         verify_install "$stage/deb/usr"
 
+        # Keep writes in a private root. Copy the runner's package records so
+        # dpkg can check declared dependencies against the build host.
+        root="$stage/dpkg-root"
+        db="$root/var/lib/dpkg"
+        mkdir -p "$db/info"
+        if [[ -f /var/lib/dpkg/status ]]; then
+          cp /var/lib/dpkg/status "$db/status"
+          cp /var/lib/dpkg/info/*.list "$db/info/"
+        else
+          touch "$db/status"
+        fi
+        dpkg --root="$root" --log="$stage/dpkg.log" --force-not-root --install "$deb"
+        installed="$(dpkg-query --admindir="$db" -W -f='${Status} ${Version} ${Architecture}' neuronet)"
+        if [[ "$installed" != "install ok installed $version $arch" ]]; then
+          echo "Unexpected neuronet package state: $installed" >&2
+          exit 1
+        fi
+        verify_install "$root/usr"
+
+        dpkg --root="$root" --log="$stage/dpkg.log" --force-not-root --purge neuronet
+        packages="$(dpkg-query --admindir="$db" -W -f='${Package}\n')"
+        if grep -Fxq neuronet <<< "$packages"; then
+          echo "neuronet is still registered after purge" >&2
+          exit 1
+        fi
+        if [[ -d "$root/usr" ]]; then
+          leftover="$(find "$root/usr" ! -type d -print -quit)"
+          if [[ -n "$leftover" ]]; then
+            echo "Package file left after purge: $leftover" >&2
+            exit 1
+          fi
+        fi
+        echo "Verified neuronet $version $arch installation and purge"
+
     - name: Verify the staged Python extension (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
