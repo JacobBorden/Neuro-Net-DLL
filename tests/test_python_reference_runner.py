@@ -1,6 +1,8 @@
-"""Negative controls for build provenance and executable documentation checks."""
+"""Checks for extension provenance and executable documentation checks."""
+from importlib.machinery import PathFinder
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,7 +10,7 @@ import unittest
 
 
 class ReferenceRunnerTests(unittest.TestCase):
-    def run_reference(self, text, build_dir=None, fallback=None):
+    def run_reference(self, text, build_dir=None, fallback=None, site_root=None):
         with tempfile.TemporaryDirectory() as directory:
             reference = Path(directory) / "reference.md"
             reference.write_text(text, encoding="utf-8")
@@ -17,9 +19,44 @@ class ReferenceRunnerTests(unittest.TestCase):
                 env["PYNEURONET_BUILD_DIR"] = str(build_dir)
             if fallback is not None:
                 env["PYTHONPATH"] = str(fallback)
-            return subprocess.run(
-                [sys.executable, "-O", str(Path(__file__).with_name("test_python_reference.py")),
-                 str(reference)], env=env, capture_output=True, text=True, timeout=30)
+            runner = Path(__file__).with_name("test_python_reference.py")
+            command = [sys.executable, "-O", str(runner), str(reference)]
+            if site_root is not None:
+                command[1:1] = ["-I", "-S"]
+                command.extend(["--site-root", str(site_root)])
+            return subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux package layout")
+    def test_package_search_uses_site_directories_in_order(self):
+        paths = subprocess.check_output(
+            [sys.executable, "-I", "-S", "-c",
+             r"import site; print(*site.getsitepackages(), sep='\n')"],
+            text=True, timeout=30).splitlines()
+        extension = PathFinder.find_spec("pyneuronet", [os.environ["PYNEURONET_BUILD_DIR"]])
+        example = "```python\nimport pyneuronet\n```\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sites = [root / Path(path).relative_to("/") for path in dict.fromkeys(paths)]
+            misplaced = root / "misplaced"
+            misplaced.mkdir()
+            shutil.copy2(extension.origin, misplaced)
+            result = self.run_reference(example, misplaced, site_root=root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Expected packaged pyneuronet", result.stderr)
+
+            sites[-1].mkdir(parents=True)
+            shutil.copy2(extension.origin, sites[-1])
+            result = self.run_reference(example, sites[-1], site_root=root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            if len(sites) > 1:
+                sites[0].mkdir(parents=True, exist_ok=True)
+                (sites[0] / "pyneuronet.py").write_text(
+                    'raise RuntimeError("shadow executed")', encoding="utf-8")
+                result = self.run_reference(example, sites[-1], site_root=root)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Expected packaged pyneuronet", result.stderr)
+                self.assertNotIn("shadow executed", result.stderr)
 
     def test_missing_extension_rejects_available_fallback(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -110,7 +110,8 @@ jobs:
           echo "Unexpected neuronet package state: $installed" >&2
           exit 1
         fi
-        verify_install "$root/usr"
+        PYNEURONET_BUILD_DIR="$root/usr/$platlib" "$python" -I -S -O \
+          tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md --site-root "$root"
 
         dpkg --root="$root" --log="$stage/dpkg.log" --force-not-root --purge neuronet
         packages="$(dpkg-query --admindir="$db" -W -f='${Package}\n')"

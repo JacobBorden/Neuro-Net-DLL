@@ -610,14 +610,21 @@ into a new directory. The examples must run from the extension under
 The Linux job then installs the same DEB as an unprivileged user under a
 temporary root with a private dpkg database. On Ubuntu, a copy of the runner's
 package status and file lists lets dpkg check declared dependencies against
-the build host. CI checks the installed state, version and architecture, runs
-the examples from that root's `usr/<platlib>`, then purges `neuronet`. The
-package record and all files under the temporary `usr` must be gone.
+the build host. CI checks the installed state, version and architecture.
 
-These checks explicitly select the extension directory and use Python and
-runtime libraries from the build host. A successful run cannot detect missing
-dependency declarations or prove automatic import on a fresh machine. Clean
-DEB and RPM installation on target systems still needs separate testing.
+For this installed DEB, the example runner uses `--site-root` to mirror the
+interpreter's ordered `site.getsitepackages()` directories under the temporary
+root. The first `pyneuronet` it finds must be a native extension in
+`usr/<platlib>`. Here `PYNEURONET_BUILD_DIR` specifies the expected location
+without adding it to the search path. This catches an install directory that
+agrees with CMake but lies outside Python's standard site directories.
+After the examples run, CI purges `neuronet` and checks that the package
+record and all files under the temporary `usr` are gone.
+
+Python runs with `-I -S`, so the check excludes user sites, `PYTHONPATH` and
+startup hooks. It still uses the host interpreter and runtime libraries.
+Missing dependency declarations and ordinary startup on a fresh machine
+require separate clean DEB and RPM installation tests.
 
 ## Limits
 
