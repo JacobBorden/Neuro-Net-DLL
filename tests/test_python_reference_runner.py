@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import unittest
 
@@ -57,6 +58,35 @@ class ReferenceRunnerTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Expected packaged pyneuronet", result.stderr)
                 self.assertNotIn("shadow executed", result.stderr)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux package layout")
+    def test_deb_startup_finds_only_the_installed_extension(self):
+        helper = Path(__file__).with_name("check_deb_startup.py")
+        extension = PathFinder.find_spec("pyneuronet", [os.environ["PYNEURONET_BUILD_DIR"]])
+        self.assertIsNotNone(extension, "Build pyneuronet before running the startup check")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prefix = root / "usr"
+            reference = root / "reference.md"
+            reference.write_text("```python\nimport pyneuronet\n```\n", encoding="utf-8")
+
+            def check(destination):
+                destination.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(extension.origin, destination)
+                env = dict(os.environ, PYNEURONET_BUILD_DIR=str(destination),
+                           PYTHONPATH=str(destination))
+                return subprocess.run([sys.executable, "-I", "-S", helper, root, reference],
+                                      env=env, capture_output=True, text=True, timeout=30)
+
+            result = check(prefix / "misplaced")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Expected packaged pyneuronet", result.stderr)
+            self.assertFalse(any(path.is_symlink() for path in prefix.rglob("*")))
+            platlib = sysconfig.get_path("platlib", vars={"base": "", "platbase": ""})
+            result = check(prefix / platlib.lstrip("/"))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Passed 1 Python reference block", result.stdout)
+            self.assertFalse(any(path.is_symlink() for path in prefix.rglob("*")))
 
     def test_missing_extension_rejects_available_fallback(self):
         with tempfile.TemporaryDirectory() as directory:

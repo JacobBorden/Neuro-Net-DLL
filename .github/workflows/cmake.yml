@@ -112,6 +112,8 @@ jobs:
         fi
         PYNEURONET_BUILD_DIR="$root/usr/$platlib" "$python" -I -S -O \
           tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md --site-root "$root"
+        PYNEURONET_BUILD_DIR="$root/usr/$platlib" "$python" -I -S \
+          tests/check_deb_startup.py "$root" docs/PYTHON_BINDING_REFERENCE.md
 
         dpkg --root="$root" --log="$stage/dpkg.log" --force-not-root --purge neuronet
         packages="$(dpkg-query --admindir="$db" -W -f='${Package}\n')"

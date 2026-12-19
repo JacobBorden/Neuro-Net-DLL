@@ -420,7 +420,9 @@ import sys
 from pathlib import Path
 
 extension = Path(sys.argv[1])
-sys.path.insert(0, str(extension.parent))
+# Build trees and extracted archives may be outside Python's site directories.
+if str(extension.parent) not in sys.path:
+    sys.path.insert(0, str(extension.parent))
 import pyneuronet as nn
 
 assert Path(nn.__file__).resolve() == extension
@@ -442,7 +444,7 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         os.chdir(previous_directory)
     subprocess.run(
-        [sys.executable, "-I", "-c", check_saved_model, str(extension), *map(str, expected)],
+        [sys.executable, "-I", "-B", "-c", check_saved_model, str(extension), *map(str, expected)],
         cwd=directory,
         check=True,
     )
@@ -618,13 +620,19 @@ root. The first `pyneuronet` it finds must be a native extension in
 `usr/<platlib>`. Here `PYNEURONET_BUILD_DIR` specifies the expected location
 without adding it to the search path. This catches an install directory that
 agrees with CMake but lies outside Python's standard site directories.
-After the examples run, CI purges `neuronet` and checks that the package
-record and all files under the temporary `usr` are gone.
 
-Python runs with `-I -S`, so the check excludes user sites, `PYTHONPATH` and
-startup hooks. It still uses the host interpreter and runtime libraries.
-Missing dependency declarations and ordinary startup on a fresh machine
-require separate clean DEB and RPM installation tests.
+CI then runs the examples again with Python's own site initialization. It
+copies the interpreter under the installed `usr` prefix and links the host
+standard library there, excluding `site-packages` and `dist-packages`. The
+copy starts with `-I -B -O`, so it ignores `PYTHONPATH` and user sites but
+processes system sites. The runner checks both Python prefixes and requires
+the extension in `usr/<platlib>` to win on the unchanged startup path.
+The other Linux checks use `-I -S` to disable site initialization.
+
+CI removes the temporary interpreter and links, purges `neuronet` and checks
+that the package record and all files under the temporary `usr` are gone.
+The startup check still uses the build host's runtime libraries. Dependency
+resolution on a fresh machine requires separate clean DEB and RPM tests.
 
 ## Limits
 

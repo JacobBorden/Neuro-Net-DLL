@@ -10,11 +10,21 @@ import sys
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("reference", type=Path)
-parser.add_argument("--site-root", type=Path,
-                    help="Search only system site directories mirrored under a Linux package root")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--startup-prefix", type=Path,
+                  help="Use only Python's startup path and verify the active prefix")
+mode.add_argument("--site-root", type=Path,
+                  help="Search only system site directories mirrored under a Linux package root")
 args = parser.parse_args()
 expected_dir = Path(os.environ["PYNEURONET_BUILD_DIR"]).resolve()
-if args.site_root is None:
+if args.startup_prefix is not None:
+    prefix = args.startup_prefix.resolve()
+    if (sys.flags.no_site or not sys.flags.isolated or Path(sys.prefix).resolve() != prefix
+            or Path(sys.exec_prefix).resolve() != prefix or prefix not in expected_dir.parents):
+        raise RuntimeError(f"Expected isolated Python site startup under {prefix}, got {sys.path}")
+    print(f"Checking Python startup path under {prefix}: {sys.path}")
+    search_dirs = None  # PathFinder uses the unmodified sys.path.
+elif args.site_root is None:
     search_dirs = [str(expected_dir)]
 else:
     # The expected directory is an assertion only. Derive the search order
@@ -29,10 +39,11 @@ spec = PathFinder.find_spec("pyneuronet", search_dirs)
 if (spec is None or spec.origin is None
         or Path(spec.origin).resolve().parent != expected_dir
         or not any(spec.origin.endswith(suffix) for suffix in EXTENSION_SUFFIXES)):
-    if args.site_root is not None:
+    if args.site_root is not None or args.startup_prefix is not None:
         raise RuntimeError(f"Expected packaged pyneuronet in {expected_dir}, found {spec}")
     raise RuntimeError("Matching build-tree pyneuronet extension is required")
-sys.path[:0] = search_dirs
+if search_dirs is not None:
+    sys.path[:0] = search_dirs
 # Startup hooks can preload modules before this script runs. Verify the module
 # Python actually imports as well as the candidate discovered on disk.
 module = import_module("pyneuronet")
