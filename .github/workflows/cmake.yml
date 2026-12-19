@@ -23,7 +23,10 @@ jobs:
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
-      run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
+      # Exercise the release workflow's default Linux install layout.
+      run: >-
+        cmake -B "${{github.workspace}}/build" -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
+        ${{ runner.os == 'Windows' && '-DNEURONET_PYTHON_INSTALL_DIR:PATH=python' || '' }}
 
     - name: Build
       # Build your program with the given configuration
@@ -35,6 +38,121 @@ jobs:
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
       run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
 
+    - name: Verify the staged, TGZ and DEB Python extensions (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        OMP_NUM_THREADS: 1
+      run: |
+        python="$(sed -n 's/^PYTHON_EXECUTABLE:[^=]*=//p' build/CMakeCache.txt)"
+        if [[ ! -x "$python" ]]; then
+          echo "CMake did not record an executable PYTHON_EXECUTABLE" >&2
+          exit 1
+        fi
+        platlib=$("$python" -I -S -c '
+        import sysconfig
+        print(sysconfig.get_path("platlib", vars={"base": "", "platbase": ""}).lstrip("/"))
+        ')
+        verify_install() {
+          echo "Checking pyneuronet in $1/$platlib"
+          PYNEURONET_BUILD_DIR="$1/$platlib" "$python" -I -S -O \
+            tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+        }
+        stage="$(mktemp -d "$RUNNER_TEMP/neuronet-python.XXXXXX")"
+        cmake --install build --config "$BUILD_TYPE" --prefix "$stage/install"
+        verify_install "$stage/install"
+
+        cpack --config build/CPackConfig.cmake -G TGZ -C "$BUILD_TYPE" -B "$stage/packages"
+        archives=("$stage/packages"/*.tar.gz)
+        if [[ ${#archives[@]} -ne 1 || ! -f "${archives[0]}" ]]; then
+          echo "Expected exactly one CPack TGZ archive" >&2
+          exit 1
+        fi
+        mkdir "$stage/extracted"
+        tar -xzf "${archives[0]}" -C "$stage/extracted"
+        root="$(basename "${archives[0]}" .tar.gz)"
+        verify_install "$stage/extracted/$root"
+
+        cpack --config build/CPackConfig.cmake -G DEB -C "$BUILD_TYPE" -B "$stage/packages"
+        debs=("$stage/packages"/*.deb)
+        if [[ ${#debs[@]} -ne 1 || ! -f "${debs[0]}" ]]; then
+          echo "Expected exactly one CPack DEB package" >&2
+          exit 1
+        fi
+        deb="${debs[0]}"
+        version="$(sed -n 's/^CMAKE_PROJECT_VERSION:[^=]*=//p' build/CMakeCache.txt)"
+        arch="$(dpkg --print-architecture)"
+        dpkg-deb --field "$deb" Package Version Architecture Depends
+        if [[ -z "$version" || -z "$arch" ||
+              "$(dpkg-deb --field "$deb" Package)" != neuronet ||
+              "$(dpkg-deb --field "$deb" Version)" != "$version" ||
+              "$(dpkg-deb --field "$deb" Architecture)" != "$arch" ]]; then
+          echo "Expected neuronet $version for $arch" >&2
+          exit 1
+        fi
+        dpkg-deb --extract "$deb" "$stage/deb"
+        verify_install "$stage/deb/usr"
+
+        # Keep writes in a private root. Copy the runner's package records so
+        # dpkg can check declared dependencies against the build host.
+        root="$stage/dpkg-root"
+        db="$root/var/lib/dpkg"
+        mkdir -p "$db/info"
+        if [[ -f /var/lib/dpkg/status ]]; then
+          cp /var/lib/dpkg/status "$db/status"
+          cp /var/lib/dpkg/info/*.list "$db/info/"
+        else
+          touch "$db/status"
+        fi
+        dpkg --root="$root" --log="$stage/dpkg.log" --force-not-root --install "$deb"
+        installed="$(dpkg-query --admindir="$db" -W -f='${Status} ${Version} ${Architecture}' neuronet)"
+        if [[ "$installed" != "install ok installed $version $arch" ]]; then
+          echo "Unexpected neuronet package state: $installed" >&2
+          exit 1
+        fi
+        PYNEURONET_BUILD_DIR="$root/usr/$platlib" "$python" -I -S -O \
+          tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md --site-root "$root"
+        PYNEURONET_BUILD_DIR="$root/usr/$platlib" "$python" -I -S \
+          tests/check_deb_startup.py "$root" docs/PYTHON_BINDING_REFERENCE.md
+
+        dpkg --root="$root" --log="$stage/dpkg.log" --force-not-root --purge neuronet
+        packages="$(dpkg-query --admindir="$db" -W -f='${Package}\n')"
+        if grep -Fxq neuronet <<< "$packages"; then
+          echo "neuronet is still registered after purge" >&2
+          exit 1
+        fi
+        if [[ -d "$root/usr" ]]; then
+          leftover="$(find "$root/usr" ! -type d -print -quit)"
+          if [[ -n "$leftover" ]]; then
+            echo "Package file left after purge: $leftover" >&2
+            exit 1
+          fi
+        fi
+        echo "Verified neuronet $version $arch installation and purge"
+
+    - name: Verify the staged Python extension (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        OMP_NUM_THREADS: 1
+      run: |
+        $interpreterEntry = Select-String -LiteralPath build/CMakeCache.txt -Pattern '^PYTHON_EXECUTABLE:[^=]*=(.+)$'
+        if ($null -eq $interpreterEntry) {
+          throw 'CMake did not record PYTHON_EXECUTABLE'
+        }
+        $python = $interpreterEntry.Matches[0].Groups[1].Value
+        if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+          throw 'CMake did not record an available PYTHON_EXECUTABLE'
+        }
+        $stage = Join-Path $env:RUNNER_TEMP ('neuronet-python.' + [guid]::NewGuid())
+        cmake --install build --config $env:BUILD_TYPE --prefix $stage
+        if ($LASTEXITCODE -ne 0) {
+          exit $LASTEXITCODE
+        }
+        $env:PYNEURONET_BUILD_DIR = Join-Path $stage python
+        & $python -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+        exit $LASTEXITCODE
+
   doxygen:
     needs: build
     runs-on: ubuntu-latest
@@ -44,8 +162,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
       - name: Run Doxygen
         run: doxygen Doxyfile
+      - name: Record Doxygen file hashes
+        run: python tests/check_doxygen_artifact.py record docs/api
       - name: Upload Doxygen documentation
         uses: actions/upload-artifact@v4
         with:
           name: doxygen-html-docs
           path: docs/api
+
+  doxygen-windows:
+    needs: doxygen
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Doxygen documentation
+        uses: actions/download-artifact@v4
+        with:
+          name: doxygen-html-docs
+          path: doxygen-html-docs
+      - name: Verify extracted Doxygen documentation
+        run: python tests/check_doxygen_artifact.py verify doxygen-html-docs
