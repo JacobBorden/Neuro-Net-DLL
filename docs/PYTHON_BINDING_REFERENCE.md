@@ -562,9 +562,81 @@ for features, expected in (
     assert actual == expected, (features, actual, expected)
 ```
 
-These checks cover two specific dense JSON files. Other models, newer files
-loaded by older readers, and binary extensions built for other interpreters
-each require separate compatibility evidence.
+### Recover a Softmax model with a numeric activation
+
+The [May 2025 writer](https://github.com/JacobBorden/Neuro-Net-DLL/blob/310d95ba597131e21374d13a642c60319675aff2/src/neural_network/neuronet.h#L28-L35)
+also reports project version `0.1.0`. Its `save_model` stored the numeric
+enum value `4.000000` for Softmax. The current reader expects the string
+`"Softmax"` and rejects the original file. Verify the writer revision before
+interpreting any numeric code. The mapping below applies only to this fixture.
+
+Keep the original file and write a separate copy with the activation name.
+The expected probabilities come from the original C++ model before reload.
+That revision's own reader failed to parse the saved file. You can check
+the predictions independently using logits `[1.5x − 0.5, −0.5x + 0.5]`.
+The three inputs cover a win for each class and a tie.
+
+```python
+import json
+import math
+import os
+import tempfile
+from pathlib import Path
+
+import pyneuronet as nn
+
+numeric_model = (
+    '{"layers": [{"biases": {"data": [-0.500000, 0.500000], "cols": 2.000000, '
+    '"rows": 1.000000}, "activation_function": 4.000000, '
+    '"weights": {"data": [1.500000, -0.500000], "cols": 2.000000, "rows": 1.000000}, '
+    '"layer_size": 2.000000, "input_size": 1.000000}], '
+    '"layer_count": 1.000000, "input_size": 1.000000}'
+)
+
+previous_directory = Path.cwd()
+with tempfile.TemporaryDirectory() as directory:
+    try:
+        os.chdir(directory)
+        original = Path("numeric.json")
+        original.write_text(numeric_model, encoding="utf-8")
+        try:
+            nn.NeuroNet.load_model(str(original))
+        except RuntimeError as error:
+            if "activation_function" not in str(error):
+                raise
+        else:
+            raise AssertionError("Expected the numeric activation to be rejected")
+
+        model_data = json.loads(original.read_text(encoding="utf-8"))
+        layer, = model_data["layers"]
+        if layer["activation_function"] != 4:
+            raise ValueError("Expected the historical Softmax code")
+        layer["activation_function"] = "Softmax"
+        converted = Path("softmax.json")
+        converted.write_text(json.dumps(model_data), encoding="utf-8")
+        restored = nn.NeuroNet.load_model(str(converted))
+    finally:
+        os.chdir(previous_directory)
+
+for feature, expected in (
+    (0.0, (0.2689414322, 0.7310585976)),
+    (0.5, (0.5, 0.5)),
+    (2.0, (0.9525741339, 0.04742587358)),
+):
+    assert restored.set_input(nn.Matrix([[feature]]))
+    prediction = restored.get_output()
+    assert (prediction.rows(), prediction.cols()) == (1, 2)
+    for column, probability in enumerate(expected):
+        actual = prediction.get(0, column)
+        assert math.isclose(actual, probability, rel_tol=0.0, abs_tol=1e-6), (
+            feature, column, actual, probability
+        )
+```
+
+The current reader loads the first two dense files directly. The third
+requires the explicit conversion above. Other models, newer files loaded
+by older readers, and binary extensions built for other interpreters each
+require separate compatibility evidence.
 
 ## Run the examples from a staged Linux install
 
