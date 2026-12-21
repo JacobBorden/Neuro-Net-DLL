@@ -633,10 +633,63 @@ for feature, expected in (
         )
 ```
 
-The current reader loads the first two dense files directly. The third
-requires the explicit conversion above. Other models, newer files loaded
-by older readers, and binary extensions built for other interpreters each
-require separate compatibility evidence.
+### Check activation support before moving a model to an older reader
+
+The [May 30, 2026 writer](https://github.com/JacobBorden/Neuro-Net-DLL/commit/57da76135636a9d4fa8386cef8383c519d16af23)
+added Swish. Its [immediate predecessor](https://github.com/JacobBorden/Neuro-Net-DLL/blob/f2d26964bf8044ae33e61a5dd5f4c0d0fa40e2ea/src/neural_network/neuronet.cpp#L293-L302)
+also reports project version `0.1.0` and reads activation names, but rejects
+this file with `Unknown activation function name: Swish`. It loads the ReLU
+control saved by the same writer. Check the target reader's supported
+activations before transferring a model. Renaming Swish to ReLU changes
+predictions even when the weights and biases stay the same.
+
+The two JSON files differ only in the activation name. The example reconstructs
+the control from the frozen Swish file and checks both against the original
+writer's predictions. For each input, compute `z = 2x − 0.5`. ReLU returns
+`max(0, z)` and Swish returns `z / (1 + exp(−z))`.
+
+```python
+import math
+import os
+import tempfile
+from pathlib import Path
+
+import pyneuronet as nn
+
+swish_model = (
+    '{"layers": [{"biases": {"data": [-0.500000], "cols": 1, "rows": 1}, '
+    '"activation_function": "Swish", '
+    '"weights": {"data": [2], "cols": 1, "rows": 1}, '
+    '"layer_size": 1, "input_size": 1}], "layer_count": 1, "input_size": 1}'
+)
+relu_control = swish_model.replace('"Swish"', '"ReLU"')
+
+previous_directory = Path.cwd()
+with tempfile.TemporaryDirectory() as directory:
+    try:
+        os.chdir(directory)
+        for name, contents, expected in (
+            ("Swish", swish_model, (-0.1896454394, 0.0, 1.761594057)),
+            ("ReLU", relu_control, (0.0, 0.0, 2.0)),
+        ):
+            filename = Path(name + ".json")
+            filename.write_text(contents, encoding="utf-8")
+            model = nn.NeuroNet.load_model(str(filename))
+            for feature, target in zip((-1.0, 0.25, 1.25), expected):
+                assert model.set_input(nn.Matrix([[feature]]))
+                prediction = model.get_output()
+                assert (prediction.rows(), prediction.cols()) == (1, 1)
+                actual = prediction.get(0, 0)
+                assert math.isclose(actual, target, rel_tol=0.0, abs_tol=1e-6), (
+                    name, feature, actual, target
+                )
+    finally:
+        os.chdir(previous_directory)
+```
+
+These checks cover only the files and reader revisions identified above.
+Other writer and reader combinations and binary extensions built for
+other interpreters require separate compatibility evidence.
 
 ## Run the examples from a staged Linux install
 
