@@ -691,6 +691,68 @@ These checks cover only the files and reader revisions identified above.
 Other writer and reader combinations and binary extensions built for
 other interpreters require separate compatibility evidence.
 
+### Preserve vocabulary settings when resaving a dense model
+
+The C++ writer at `d9238ae6df19a896ef8fb320b475471c0ef64d52` saved this
+linear model twice, before and after loading a vocabulary with a maximum
+sequence length of 3. Both files have three inputs. Only the second carries
+the length setting. Keep the original vocabulary file alongside the model.
+The model JSON omits the token mappings, and the Python binding accepts
+numeric matrices only.
+
+The example checks the bias and each weight independently before and after
+resaving. The values are exact binary fractions. Inspect the saved JSON as
+well, since the numeric predictions alone cannot detect a lost length setting.
+
+```python
+import json
+import os
+import tempfile
+from pathlib import Path
+
+import pyneuronet as nn
+
+# The two C++ files differ only by the optional member between these parts.
+layers = (
+    '{"layers": [{"biases": {"data": [-0.250000], "cols": 1, "rows": 1}, '
+    '"activation_function": "None", '
+    '"weights": {"data": [2, -1, 0.500000], "cols": 1, "rows": 3}, '
+    '"layer_size": 1, "input_size": 3}], '
+)
+config = '"vocabulary_config": {"max_sequence_length": 3}, '
+sizes = '"layer_count": 1, "input_size": 3}'
+
+
+def check_linear_model(model):
+    assert model.get_input_size() == 3 and model.get_layer_count() == 1
+    for row, expected in [([0, 0, 0], -0.25), ([1, 0, 0], 1.75),
+                          ([0, 1, 0], -1.25), ([0, 0, 1], 0.25)]:
+        assert model.set_input(nn.Matrix([row]))
+        output = model.get_output()
+        assert (output.rows(), output.cols()) == (1, 1)
+        assert output.get(0, 0) == expected
+
+
+previous_directory = Path.cwd()
+with tempfile.TemporaryDirectory() as directory:
+    try:
+        os.chdir(directory)
+        for name, member in [("plain.json", ""), ("configured.json", config)]:
+            Path(name).write_text(layers + member + sizes, encoding="utf-8")
+            model = nn.NeuroNet.load_model(name)
+            check_linear_model(model)
+            copy = "python-" + name
+            assert model.save_model(copy)
+            saved = json.loads(Path(copy).read_text(encoding="utf-8"))
+            if member:
+                assert saved["vocabulary_config"] == {"max_sequence_length": 3}
+            else:
+                assert "vocabulary_config" not in saved
+            check_linear_model(nn.NeuroNet.load_model(copy))
+    finally:
+        os.chdir(previous_directory)
+```
+
 ## Run the examples from a staged Linux install
 
 From the repository root, configure a fresh Release build with the Python
