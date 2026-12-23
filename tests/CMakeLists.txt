@@ -37,6 +37,15 @@ target_include_directories(matrix_benchmarks PRIVATE ${CMAKE_BINARY_DIR})
 gtest_discover_tests(runTests)
 
 if(PYTHON_EXECUTABLE)
+    add_executable(dense_model_exchange dense_model_exchange.cpp)
+    target_link_libraries(dense_model_exchange PRIVATE neuronet)
+    add_test(
+        NAME pyneuronet_dense_exchange
+        COMMAND ${PYTHON_EXECUTABLE} -I -S ${CMAKE_CURRENT_SOURCE_DIR}/test_dense_model_exchange.py
+    )
+    set_tests_properties(pyneuronet_dense_exchange PROPERTIES ENVIRONMENT
+        "NEURONET_EXCHANGE_HELPER=$<TARGET_FILE:dense_model_exchange>;PYNEURONET_EXTENSION=$<TARGET_FILE:pyneuronet>"
+    )
     add_test(
         NAME doxygen_namespace_links
         COMMAND ${PYTHON_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_doxygen_artifact.py

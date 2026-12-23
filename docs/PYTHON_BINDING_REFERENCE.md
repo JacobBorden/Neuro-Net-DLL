@@ -450,6 +450,22 @@ with tempfile.TemporaryDirectory() as directory:
     )
 ```
 
+### Exchange a model between C++ and Python
+
+Run `ctest --test-dir build -C Release -R "^pyneuronet_dense_exchange$" -V --no-tests=error`
+after building both targets. The [C++ helper](../tests/dense_model_exchange.cpp)
+saves a linear model with weights `[2, -1]` and bias `-0.5`. The
+[Python test](../tests/test_dense_model_exchange.py) loads it, checks its
+predictions and trains once on `[1, -0.5]` with target 0 and learning rate 0.25.
+The prediction starts at 2, so this step changes the weights to `[1.5, -0.75]`
+and the bias to `-1`.
+
+Python checks the updated predictions and saves the model. A fresh C++ process
+loads that file and checks the same four outputs. The zero input isolates the
+bias, the two basis vectors distinguish the weights, and the training input
+now gives `0.875`. This test uses exact binary fractions and the library and
+extension from the same build. Keep tolerance checks for general trained models.
+
 ### Load a dense model written by an earlier revision
 
 This one-layer Sigmoid model was saved by the C++ library at
