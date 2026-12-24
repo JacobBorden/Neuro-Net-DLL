@@ -795,19 +795,19 @@ Before making significant modifications, it's recommended to thoroughly understa
     *   Since the library is built as a static library by default, there's no separate DLL file to distribute or manage at runtime in the same way as a dynamic library. The library's code is linked directly into your executable. If you were to change it to a DLL, then the DLL would need to be accessible at runtime.
 
 *   **CMake Integration (Recommended):**
-    *   If your project uses CMake, you can integrate the NeuroNet library more easily. After building the NeuroNet library (or if you have it as a pre-built package):
-        1.  Ensure CMake can find the NeuroNet library. This might involve setting `CMAKE_PREFIX_PATH` if installed to a non-standard location, or using `find_package` if NeuroNet provided a CMake config file (it currently doesn't, so manual path setup is more likely).
-        2.  Use `find_library` to locate the compiled `neuronet` static library if needed, or directly specify the path to the `.a`/`.lib` file.
-        3.  Use `target_link_libraries` in your `CMakeLists.txt` to link your executable or library against `neuronet`.
-            ```cmake
-            # Example (assuming NeuroNet library is found or path is known)
-            # target_link_libraries(YourTarget PRIVATE path/to/libneuronet.a)
-            ```
-        4.  Use `target_include_directories` to add the path to the NeuroNet header files (e.g., the `src` directory).
-            ```cmake
-            # Example
-            # target_include_directories(YourTarget PRIVATE path/to/neuronet-ga/src)
-            ```
+    *   Install a Release build with `cmake --install build --config Release --prefix /path/to/prefix`.
+        Configure your separate project with `-DCMAKE_PREFIX_PATH=/path/to/prefix`.
+        You can also set `NeuroNet_DIR` to the directory containing `NeuroNetConfig.cmake`
+        (usually `lib/cmake/NeuroNet` or `lib64/cmake/NeuroNet` under the prefix).
+        After defining your executable, use the installed target:
+        ```cmake
+        find_package(NeuroNet CONFIG REQUIRED)
+        target_link_libraries(YourTarget PRIVATE NeuroNet::neuronet)
+        ```
+        The target supplies the static library, headers such as `<neural_network/neuronet.h>`,
+        a C++17 minimum and the C++ OpenMP dependency when enabled in the library.
+        Use a compatible compiler and runtime. The package version follows the CMake
+        project version and does not guarantee ABI compatibility between builds.
     *   If you are building NeuroNet as part of a larger CMake project (e.g., using `add_subdirectory`), you can directly link against the `neuronet` target:
         ```cmake
         # In your main project's CMakeLists.txt, after add_subdirectory(path/to/neuronet-ga)

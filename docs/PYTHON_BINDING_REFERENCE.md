@@ -787,13 +787,23 @@ for the extension so it lands in `python/` under the temporary prefix.
     cmake --install "$stage/build" --prefix "$stage/install"
     OMP_NUM_THREADS=1 PYNEURONET_BUILD_DIR="$stage/install/python" \
         "$python" -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+    cmake -S tests/installed_consumer -B "$stage/consumer" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DNEURONET_PREFIX="$stage/install" \
+        -DPYNEURONET_DIR="$stage/install/python" -DPYTHON_EXECUTABLE="$python"
+    cmake --build "$stage/consumer"
+    OMP_NUM_THREADS=1 ctest --test-dir "$stage/consumer" --output-on-failure --no-tests=error
 )
 ```
 
 `PYNEURONET_BUILD_DIR` tells the reference runner where to find the extension.
 Here it points to the staged install. The runner verifies the imported module's
 path and executes the training and reload examples against that installation.
-This procedure checks a local Linux install for the selected interpreter.
+
+The [separate CMake project](../tests/installed_consumer/CMakeLists.txt) looks
+for NeuroNet under the specified prefix. It builds the C++ helper by linking
+only `NeuroNet::neuronet`, then runs the [model exchange](#exchange-a-model-between-c-and-python)
+with the installed extension. CI runs this consumer against staged installs on
+Linux and Windows, plus the extracted TGZ and DEB payloads on Linux.
 
 ## What the Linux archive checks cover
 

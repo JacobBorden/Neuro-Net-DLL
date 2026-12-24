@@ -52,6 +52,7 @@ set(NEURONET_SOURCES
 )
 
 add_library(neuronet STATIC ${NEURONET_SOURCES})
+target_compile_features(neuronet PUBLIC cxx_std_17)
 
 # Keep instrumentation confined to the executable that reports benchmark timings.
 # Header-only matrix operations are compiled by matrix_benchmarks itself; the
@@ -64,7 +65,9 @@ find_package(OpenMP)
 # MSVC's classic OpenMP runtime rejects the project's size_t induction
 # variables (C3016). Keep OpenMP optional there until those loops are migrated
 # to a signed canonical form; GCC/Clang retain the existing parallel build.
+set(NEURONET_WITH_OPENMP OFF)
 if(OpenMP_CXX_FOUND AND NOT MSVC)
+    set(NEURONET_WITH_OPENMP ON)
     target_link_libraries(neuronet PUBLIC OpenMP::OpenMP_CXX)
     target_link_libraries(neuronet_benchmarks PUBLIC OpenMP::OpenMP_CXX)
 endif()
@@ -112,6 +115,28 @@ install(TARGETS neuronet
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/neuronet"
+)
+
+include(CMakePackageConfigHelpers)
+set(NEURONET_CONFIG_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/NeuroNet")
+configure_package_config_file(cmake/NeuroNetConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfig.cmake"
+    INSTALL_DESTINATION "${NEURONET_CONFIG_DIR}"
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY ExactVersion
+)
+install(EXPORT NeuroNetTargets
+    NAMESPACE NeuroNet::
+    DESTINATION "${NEURONET_CONFIG_DIR}"
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfigVersion.cmake"
+    DESTINATION "${NEURONET_CONFIG_DIR}"
 )
 
 if(NOT DEFINED NEURONET_PYTHON_INSTALL_DIR)

@@ -38,7 +38,7 @@ jobs:
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
       run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
 
-    - name: Verify the staged, TGZ and DEB Python extensions (Linux)
+    - name: Verify staged, TGZ and DEB Python and C++ consumers (Linux)
       if: runner.os == 'Linux'
       shell: bash
       env:
@@ -57,6 +57,11 @@ jobs:
           echo "Checking pyneuronet in $1/$platlib"
           PYNEURONET_BUILD_DIR="$1/$platlib" "$python" -I -S -O \
             tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+          consumer="$(mktemp -d "$stage/consumer.XXXXXX")"
+          cmake -S tests/installed_consumer -B "$consumer" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DNEURONET_PREFIX="$1" -DPYNEURONET_DIR="$1/$platlib" -DPYTHON_EXECUTABLE="$python"
+          cmake --build "$consumer" --config "$BUILD_TYPE"
+          ctest --test-dir "$consumer" -C "$BUILD_TYPE" --output-on-failure --no-tests=error
         }
         stage="$(mktemp -d "$RUNNER_TEMP/neuronet-python.XXXXXX")"
         cmake --install build --config "$BUILD_TYPE" --prefix "$stage/install"
@@ -130,7 +135,7 @@ jobs:
         fi
         echo "Verified neuronet $version $arch installation and purge"
 
-    - name: Verify the staged Python extension (Windows)
+    - name: Verify staged Python and C++ consumers (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
       env:
@@ -151,7 +156,15 @@ jobs:
         }
         $env:PYNEURONET_BUILD_DIR = Join-Path $stage python
         & $python -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
-        exit $LASTEXITCODE
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        $consumer = Join-Path $env:RUNNER_TEMP ('neuronet-consumer.' + [guid]::NewGuid())
+        cmake -S tests/installed_consumer -B $consumer "-DNEURONET_PREFIX:PATH=$stage" `
+          "-DPYNEURONET_DIR:PATH=$env:PYNEURONET_BUILD_DIR" "-DPYTHON_EXECUTABLE:FILEPATH=$python"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        cmake --build $consumer --config $env:BUILD_TYPE
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        ctest --test-dir $consumer -C $env:BUILD_TYPE --output-on-failure --no-tests=error
 
   doxygen:
     needs: build
