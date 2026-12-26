@@ -895,36 +895,37 @@ This `README.md` provides a general overview of the project. For more detailed i
 ## Prerequisites
 
 *   C++ Compiler (supporting C++17 or later)
-*   CMake (version 3.10 or later)
+*   CMake (version 3.15 or later)
+*   For Python bindings, a Python interpreter and matching development headers
 
 ## Building the Project
 
-1.  **Clone the repository:**
-    ```bash
-    git clone <repository_url>
-    cd <repository_name>
-    ```
+From the repository root, build the static library, examples, Python extension and tests:
 
-2.  **Create a build directory:**
-    ```bash
-    mkdir build
-    cd build
-    ```
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
 
-3.  **Configure with CMake:**
-    ```bash
-    cmake ..
-    ```
+Both options default to `ON` and can be set independently. CMake fetches the
+dependencies for enabled options unless you provide their sources locally.
 
-4.  **Build the project (library and tests):**
-    ```bash
-    make 
-    # Or, on Windows with MSVC
-    # cmake --build .
-    ```
-    **Note on OpenMP:** To enable OpenMP for parallelized matrix multiplication, ensure your compiler supports OpenMP and set the appropriate compiler flags (e.g., `/openmp` for MSVC, `-fopenmp` for GCC/Clang). This might be done by modifying the `CMAKE_CXX_FLAGS` in CMake or setting environment variables before configuring.
+* `-DNEURONET_BUILD_PYTHON=OFF` skips pybind11, the extension, its installation
+  and Python tests. The C++ tests still run with `BUILD_TESTING=ON`.
+* `-DBUILD_TESTING=OFF` skips GoogleTest, all test executables and the instrumented
+  matrix benchmarks. The Python extension still builds and installs when enabled.
 
-This will build the `neuronet` static library and the test executables.
+For an offline C++ build and install with neither dependency, use a fresh build
+directory and install prefix so earlier tests or extensions cannot linger:
+
+```sh
+cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DNEURONET_BUILD_PYTHON=OFF
+cmake --build build-cpp --config Release
+cmake --install build-cpp --config Release --prefix /path/to/prefix
+```
+
+The installed CMake target remains `NeuroNet::neuronet`. CMake links OpenMP when
+available on non-MSVC builds. MSVC currently uses the serial implementation.
 
 ## Running Tests
 

@@ -1,5 +1,3 @@
-# Enable CTest
-include(CTest)
 include(GoogleTest)
 
 # Define the test executable
@@ -36,7 +34,7 @@ target_include_directories(matrix_benchmarks PRIVATE ${CMAKE_BINARY_DIR})
 # Discover and add tests
 gtest_discover_tests(runTests)
 
-if(PYTHON_EXECUTABLE)
+if(NEURONET_BUILD_PYTHON AND PYTHON_EXECUTABLE)
     add_executable(dense_model_exchange dense_model_exchange.cpp)
     target_link_libraries(dense_model_exchange PRIVATE neuronet)
     add_test(

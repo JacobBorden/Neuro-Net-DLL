@@ -36,7 +36,7 @@ jobs:
       working-directory: ${{github.workspace}}/build
       # Execute tests defined by the CMake configuration.
       # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-      run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
+      run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure --no-tests=error
 
     - name: Verify staged, TGZ and DEB Python and C++ consumers (Linux)
       if: runner.os == 'Linux'
@@ -57,15 +57,30 @@ jobs:
           echo "Checking pyneuronet in $1/$platlib"
           PYNEURONET_BUILD_DIR="$1/$platlib" "$python" -I -S -O \
             tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+          verify_exchange "$1" "$1/$platlib"
+        }
+        verify_exchange() {
           consumer="$(mktemp -d "$stage/consumer.XXXXXX")"
           cmake -S tests/installed_consumer -B "$consumer" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-            -DNEURONET_PREFIX="$1" -DPYNEURONET_DIR="$1/$platlib" -DPYTHON_EXECUTABLE="$python"
+            -DNEURONET_PREFIX="$1" -DPYNEURONET_DIR="$2" -DPYTHON_EXECUTABLE="$python"
           cmake --build "$consumer" --config "$BUILD_TYPE"
           ctest --test-dir "$consumer" -C "$BUILD_TYPE" --output-on-failure --no-tests=error
         }
         stage="$(mktemp -d "$RUNNER_TEMP/neuronet-python.XXXXXX")"
         cmake --install build --config "$BUILD_TYPE" --prefix "$stage/install"
         verify_install "$stage/install"
+
+        # Build offline without either optional dependency. Only the external
+        # exchange test uses Python, from the separate default installation.
+        cmake -S . -B "$stage/cpp-build" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+          -DBUILD_TESTING=OFF -DNEURONET_BUILD_PYTHON=OFF -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+        cmake --build "$stage/cpp-build" --config "$BUILD_TYPE" --parallel 2
+        cmake --install "$stage/cpp-build" --config "$BUILD_TYPE" --prefix "$stage/cpp"
+        if grep -Ei 'pyneuronet|googletest|gtest|pybind11' "$stage/cpp-build/install_manifest.txt"; then
+          echo "Unexpected optional dependency in the C++ install" >&2
+          exit 1
+        fi
+        verify_exchange "$stage/cpp" "$stage/install/$platlib"
 
         cpack --config build/CPackConfig.cmake -G TGZ -C "$BUILD_TYPE" -B "$stage/packages"
         archives=("$stage/packages"/*.tar.gz)
