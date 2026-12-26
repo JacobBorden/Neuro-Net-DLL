@@ -1,5 +1,3 @@
-# Enable CTest
-include(CTest)
 include(GoogleTest)
 
 # Define the test executable
@@ -36,13 +34,35 @@ target_include_directories(matrix_benchmarks PRIVATE ${CMAKE_BINARY_DIR})
 # Discover and add tests
 gtest_discover_tests(runTests)
 
-if(PYTHON_EXECUTABLE)
+if(NEURONET_BUILD_PYTHON AND PYTHON_EXECUTABLE)
+    add_executable(dense_model_exchange dense_model_exchange.cpp)
+    target_link_libraries(dense_model_exchange PRIVATE neuronet)
+    add_test(
+        NAME pyneuronet_dense_exchange
+        COMMAND ${PYTHON_EXECUTABLE} -I -S ${CMAKE_CURRENT_SOURCE_DIR}/test_dense_model_exchange.py
+    )
+    set_tests_properties(pyneuronet_dense_exchange PROPERTIES ENVIRONMENT
+        "NEURONET_EXCHANGE_HELPER=$<TARGET_FILE:dense_model_exchange>;PYNEURONET_EXTENSION=$<TARGET_FILE:pyneuronet>"
+    )
+    add_test(
+        NAME doxygen_namespace_links
+        COMMAND ${PYTHON_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_doxygen_artifact.py
+    )
     add_test(
         NAME pyneuronet_python
         COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_pyneuronet.py
     )
+    add_test(
+        NAME pyneuronet_reference
+        COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_python_reference.py
+                ${PROJECT_SOURCE_DIR}/docs/PYTHON_BINDING_REFERENCE.md
+    )
+    add_test(
+        NAME pyneuronet_reference_runner
+        COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_python_reference_runner.py
+    )
     set_tests_properties(
-        pyneuronet_python
+        pyneuronet_python pyneuronet_reference pyneuronet_reference_runner
         PROPERTIES ENVIRONMENT "PYNEURONET_BUILD_DIR=$<TARGET_FILE_DIR:pyneuronet>"
     )
 endif()
