@@ -929,37 +929,22 @@ available on non-MSVC builds. MSVC currently uses the serial implementation.
 
 ## Running Tests
 
-The project includes a suite of unit tests to ensure functionality and correctness. Tests are located in the `tests/` directory, primarily in `tests/test_neuronet.cpp`.
-The tests are built using Google Test.
+After building with `BUILD_TESTING=ON`, run the full suite from the repository root:
 
-**General Steps to Build and Run Tests:**
+```sh
+ctest --test-dir build -C Release --output-on-failure --no-tests=error
+```
 
-1.  Ensure your development environment is set up with a C++ compiler and CMake.
-2.  Navigate to your build directory (or create one if it doesn't exist):
-    ```bash
-    # From the project root
-    mkdir -p build
-    cd build
-    ```
-3.  Configure the project with CMake:
-    ```bash
-    cmake ..
-    ```
-4.  Build the project, including the test executables:
-    ```bash
-    cmake --build . 
-    # Alternatively, use 'make' if that's your build tool
-    # make
-    ```
-5.  Run the tests:
-    *   The primary test executable defined in `tests/CMakeLists.txt` is `test_neuronet`. If compiled successfully, it would be located in the `tests` subdirectory of your build folder.
-    *   `ctest` can be used if the tests are correctly registered with CTest in CMake (which they are):
-        ```bash
-        # From the build directory
-        ctest
-        ```
-        Alternatively, you can run the test executable directly (e.g., `tests/runTests` on Linux/macOS or `tests\Debug\runTests.exe` on Windows, path may vary based on build type).
-The previous mention of Catch2 has been removed as the tests primarily use Google Test.
+With older CTest versions that lack these options, run `ctest -C Release
+--output-on-failure` inside the build directory and check that tests ran.
+
+With Python enabled, CTest includes the binding smoke test, reference examples,
+reference runner, dense C++/Python exchange and documentation link checks.
+To select a specific interpreter, use a fresh build directory and pass
+`-DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=/path/to/python` for modern
+discovery or `-DPYTHON_EXECUTABLE=/path/to/python` for classic discovery.
+The tests and default extension install path use the interpreter selected by
+pybind11, recorded as `NEURONET_PYTHON_EXECUTABLE` in the CMake cache.
 
 ## License
 

@@ -67,8 +67,26 @@ if(NEURONET_BUILD_PYTHON)
     )
     FetchContent_MakeAvailable(pybind11)
 
+    # FindPython exports an interpreter target from pybind11's directory.
+    # Classic discovery uses PYTHON_EXECUTABLE. Resolve this before GoogleTest
+    # can discover a different Python for its own scripts.
+    if(TARGET Python::Interpreter)
+        get_target_property(_binding_python Python::Interpreter IMPORTED_LOCATION)
+    elseif(TARGET Python3::Interpreter)
+        get_target_property(_binding_python Python3::Interpreter IMPORTED_LOCATION)
+    else()
+        set(_binding_python "${PYTHON_EXECUTABLE}")
+    endif()
+    if(NOT _binding_python)
+        message(FATAL_ERROR "Could not identify the Python interpreter selected by pybind11")
+    endif()
+    set(NEURONET_PYTHON_EXECUTABLE "${_binding_python}" CACHE INTERNAL
+        "Interpreter for pyneuronet tests and installation")
+
     pybind11_add_module(pyneuronet src/python_bindings/pyneuronet.cpp)
     target_link_libraries(pyneuronet PRIVATE neuronet)
+else()
+    unset(NEURONET_PYTHON_EXECUTABLE CACHE)
 endif()
 
 if(BUILD_TESTING)
@@ -144,20 +162,11 @@ install(FILES
 )
 
 if(NEURONET_BUILD_PYTHON AND NOT DEFINED NEURONET_PYTHON_INSTALL_DIR)
-    set(NEURONET_PYTHON_EXECUTABLE "")
-    foreach(PYTHON_EXECUTABLE_CANDIDATE Python3_EXECUTABLE Python_EXECUTABLE PYTHON_EXECUTABLE)
-        if(DEFINED ${PYTHON_EXECUTABLE_CANDIDATE} AND NOT NEURONET_PYTHON_EXECUTABLE)
-            set(NEURONET_PYTHON_EXECUTABLE "${${PYTHON_EXECUTABLE_CANDIDATE}}")
-        endif()
-    endforeach()
-
-    if(NEURONET_PYTHON_EXECUTABLE)
-        execute_process(
-            COMMAND ${NEURONET_PYTHON_EXECUTABLE} -c "import sysconfig; print(sysconfig.get_path('platlib', vars={'base':'','platbase':''}).lstrip('/'))"
-            OUTPUT_VARIABLE NEURONET_DETECTED_PYTHON_INSTALL_DIR
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-        )
-    endif()
+    execute_process(
+        COMMAND "${NEURONET_PYTHON_EXECUTABLE}" -c "import sysconfig; print(sysconfig.get_path('platlib', vars={'base':'','platbase':''}).lstrip('/'))"
+        OUTPUT_VARIABLE NEURONET_DETECTED_PYTHON_INSTALL_DIR
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
 
     if(NEURONET_DETECTED_PYTHON_INSTALL_DIR)
         set(NEURONET_PYTHON_INSTALL_DIR "${NEURONET_DETECTED_PYTHON_INSTALL_DIR}")

@@ -26,7 +26,7 @@ jobs:
       # Exercise the release workflow's default Linux install layout.
       run: >-
         cmake -B "${{github.workspace}}/build" -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
-        ${{ runner.os == 'Windows' && '-DNEURONET_PYTHON_INSTALL_DIR:PATH=python' || '' }}
+        ${{ runner.os == 'Windows' && '-DNEURONET_PYTHON_INSTALL_DIR:PATH=python' || '-DPYBIND11_FINDPYTHON=ON' }}
 
     - name: Build
       # Build your program with the given configuration
@@ -44,11 +44,20 @@ jobs:
       env:
         OMP_NUM_THREADS: 1
       run: |
-        python="$(sed -n 's/^PYTHON_EXECUTABLE:[^=]*=//p' build/CMakeCache.txt)"
+        python="$(sed -n 's/^NEURONET_PYTHON_EXECUTABLE:[^=]*=//p' build/CMakeCache.txt)"
         if [[ ! -x "$python" ]]; then
-          echo "CMake did not record an executable PYTHON_EXECUTABLE" >&2
+          echo "CMake did not record an executable NEURONET_PYTHON_EXECUTABLE" >&2
           exit 1
         fi
+        # Native tests alone can make CTest succeed if FindPython registration breaks.
+        ctest --test-dir build -C "$BUILD_TYPE" --show-only=json-v1 | "$python" -I -S -c '
+        import json, os, sys
+        tests = {t["name"]: t for t in json.load(sys.stdin)["tests"]}
+        for name in ("pyneuronet_python", "pyneuronet_reference", "pyneuronet_reference_runner",
+                     "pyneuronet_dense_exchange", "doxygen_namespace_links"):
+            if name not in tests or not os.path.samefile(tests[name]["command"][0], sys.executable):
+                sys.exit(f"Missing test or mismatched interpreter: {name}")
+        '
         platlib=$("$python" -I -S -c '
         import sysconfig
         print(sysconfig.get_path("platlib", vars={"base": "", "platbase": ""}).lstrip("/"))
@@ -156,13 +165,13 @@ jobs:
       env:
         OMP_NUM_THREADS: 1
       run: |
-        $interpreterEntry = Select-String -LiteralPath build/CMakeCache.txt -Pattern '^PYTHON_EXECUTABLE:[^=]*=(.+)$'
+        $interpreterEntry = Select-String -LiteralPath build/CMakeCache.txt -Pattern '^NEURONET_PYTHON_EXECUTABLE:[^=]*=(.+)$'
         if ($null -eq $interpreterEntry) {
-          throw 'CMake did not record PYTHON_EXECUTABLE'
+          throw 'CMake did not record NEURONET_PYTHON_EXECUTABLE'
         }
         $python = $interpreterEntry.Matches[0].Groups[1].Value
         if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-          throw 'CMake did not record an available PYTHON_EXECUTABLE'
+          throw 'CMake did not record an available NEURONET_PYTHON_EXECUTABLE'
         }
         $stage = Join-Path $env:RUNNER_TEMP ('neuronet-python.' + [guid]::NewGuid())
         cmake --install build --config $env:BUILD_TYPE --prefix $stage
