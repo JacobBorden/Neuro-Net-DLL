@@ -940,6 +940,11 @@ With older CTest versions that lack these options, run `ctest -C Release
 
 With Python enabled, CTest includes the binding smoke test, reference examples,
 reference runner, dense C++/Python exchange and documentation link checks.
+The smoke test loads the exact extension built for the selected configuration
+in isolated Python without site initialization. For a direct run of
+`tests/test_pyneuronet.py`, set `PYNEURONET_EXTENSION` to that binary or
+`PYNEURONET_BUILD_DIR` to its directory (default `build`). A missing binary
+does not fall back to an installed copy.
 To select a specific interpreter, use a fresh build directory and pass
 `-DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=/path/to/python` for modern
 discovery or `-DPYTHON_EXECUTABLE=/path/to/python` for classic discovery.

@@ -50,7 +50,10 @@ if(NEURONET_BUILD_PYTHON)
     )
     add_test(
         NAME pyneuronet_python
-        COMMAND "${NEURONET_PYTHON_EXECUTABLE}" ${CMAKE_CURRENT_SOURCE_DIR}/test_pyneuronet.py
+        COMMAND "${NEURONET_PYTHON_EXECUTABLE}" -I -S ${CMAKE_CURRENT_SOURCE_DIR}/test_pyneuronet.py
+    )
+    set_tests_properties(pyneuronet_python PROPERTIES ENVIRONMENT
+        "PYNEURONET_EXTENSION=$<TARGET_FILE:pyneuronet>"
     )
     add_test(
         NAME pyneuronet_reference
@@ -62,7 +65,7 @@ if(NEURONET_BUILD_PYTHON)
         COMMAND "${NEURONET_PYTHON_EXECUTABLE}" ${CMAKE_CURRENT_SOURCE_DIR}/test_python_reference_runner.py
     )
     set_tests_properties(
-        pyneuronet_python pyneuronet_reference pyneuronet_reference_runner
+        pyneuronet_reference pyneuronet_reference_runner
         PROPERTIES ENVIRONMENT "PYNEURONET_BUILD_DIR=$<TARGET_FILE_DIR:pyneuronet>"
     )
 endif()
