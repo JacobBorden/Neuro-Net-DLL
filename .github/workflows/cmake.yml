@@ -23,10 +23,10 @@ jobs:
     - name: Configure CMake
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
-      # Exercise the release workflow's default Linux install layout.
+      # Test the default Python install layout on both platforms.
       run: >-
         cmake -B "${{github.workspace}}/build" -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
-        ${{ runner.os == 'Windows' && '-DNEURONET_PYTHON_INSTALL_DIR:PATH=python' || '-DPYBIND11_FINDPYTHON=ON' }}
+        ${{ runner.os == 'Linux' && '-DPYBIND11_FINDPYTHON=ON' || '' }}
 
     - name: Build
       # Build your program with the given configuration
@@ -173,22 +173,36 @@ jobs:
         if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
           throw 'CMake did not record an available NEURONET_PYTHON_EXECUTABLE'
         }
-        $stage = Join-Path $env:RUNNER_TEMP ('neuronet-python.' + [guid]::NewGuid())
-        cmake --install build --config $env:BUILD_TYPE --prefix $stage
-        if ($LASTEXITCODE -ne 0) {
-          exit $LASTEXITCODE
-        }
-        $env:PYNEURONET_BUILD_DIR = Join-Path $stage python
-        & $python -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        function Test-StagedInstall([string]$directory) {
+          # Check before installing so a rooted destination cannot bypass --prefix.
+          $entry = Select-String -LiteralPath build/CMakeCache.txt -Pattern '^NEURONET_PYTHON_INSTALL_DIR:PATH=(.*)$'
+          if ($null -eq $entry -or $entry.Matches[0].Groups[1].Value -ne $directory) {
+            throw "Expected relative Python install directory $directory, got $entry"
+          }
+          $stage = Join-Path $env:RUNNER_TEMP ('neuronet-python.' + [guid]::NewGuid())
+          cmake --install build --config $env:BUILD_TYPE --prefix $stage
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          $env:PYNEURONET_BUILD_DIR = Join-Path $stage $directory
+          & $python -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-        $consumer = Join-Path $env:RUNNER_TEMP ('neuronet-consumer.' + [guid]::NewGuid())
-        cmake -S tests/installed_consumer -B $consumer "-DNEURONET_PREFIX:PATH=$stage" `
-          "-DPYNEURONET_DIR:PATH=$env:PYNEURONET_BUILD_DIR" "-DPYTHON_EXECUTABLE:FILEPATH=$python"
+          $consumer = Join-Path $env:RUNNER_TEMP ('neuronet-consumer.' + [guid]::NewGuid())
+          cmake -S tests/installed_consumer -B $consumer "-DNEURONET_PREFIX:PATH=$stage" `
+            "-DPYNEURONET_DIR:PATH=$env:PYNEURONET_BUILD_DIR" "-DPYTHON_EXECUTABLE:FILEPATH=$python"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build $consumer --config $env:BUILD_TYPE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir $consumer -C $env:BUILD_TYPE --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        Test-StagedInstall 'Lib/site-packages'
+
+        # Preserve coverage for an explicit relative override in a fresh prefix.
+        cmake -S . -B build -DNEURONET_PYTHON_INSTALL_DIR:PATH=python
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        cmake --build $consumer --config $env:BUILD_TYPE
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        ctest --test-dir $consumer -C $env:BUILD_TYPE --output-on-failure --no-tests=error
+        Test-StagedInstall 'python'
 
   doxygen:
     needs: build

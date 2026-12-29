@@ -805,6 +805,13 @@ only `NeuroNet::neuronet`, then runs the [model exchange](#exchange-a-model-betw
 with the installed extension. CI runs this consumer against staged installs on
 Linux and Windows, plus the extracted TGZ and DEB payloads on Linux.
 
+On Windows the default extension directory is `Lib/site-packages` under
+the install prefix. CI checks both this layout and the explicit `python`
+override in separate prefixes. If an older build cached an unintended
+`/Lib/site-packages` destination, reconfigure with
+`cmake -S . -B build -U NEURONET_PYTHON_INSTALL_DIR` before installing.
+Keep the cache entry if you set a custom destination intentionally.
+
 ## What the Linux archive checks cover
 
 Linux CI omits the `NEURONET_PYTHON_INSTALL_DIR` override above to exercise

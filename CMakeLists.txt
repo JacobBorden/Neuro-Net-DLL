@@ -163,7 +163,10 @@ install(FILES
 
 if(NEURONET_BUILD_PYTHON AND NOT DEFINED NEURONET_PYTHON_INSTALL_DIR)
     execute_process(
-        COMMAND "${NEURONET_PYTHON_EXECUTABLE}" -c "import sysconfig; print(sysconfig.get_path('platlib', vars={'base':'','platbase':''}).lstrip('/'))"
+        # Windows sysconfig returns a leading backslash. Normalize it before
+        # stripping the root so the cached PATH remains relative to --prefix.
+        COMMAND "${NEURONET_PYTHON_EXECUTABLE}" -I -S -c
+            "import pathlib, sysconfig; print(pathlib.Path(sysconfig.get_path('platlib', vars={'base':'','platbase':''})).as_posix().lstrip('/'))"
         OUTPUT_VARIABLE NEURONET_DETECTED_PYTHON_INSTALL_DIR
         OUTPUT_STRIP_TRAILING_WHITESPACE
     )
