@@ -940,6 +940,9 @@ With older CTest versions that lack these options, run `ctest -C Release
 
 With Python enabled, CTest includes the binding smoke test, reference examples,
 reference runner, dense C++/Python exchange and documentation link checks.
+On Linux and Windows, CI checks the CTest inventory and JUnit results together.
+Each of these five tests must use the configured interpreter and pass exactly
+once. A disabled or skipped test fails this check.
 The smoke test loads the exact extension built for the selected configuration
 in isolated Python without site initialization. For a direct run of
 `tests/test_pyneuronet.py`, set `PYNEURONET_EXTENSION` to that binary or
