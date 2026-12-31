@@ -463,8 +463,25 @@ and the bias to `-1`.
 Python checks the updated predictions and saves the model. A fresh C++ process
 loads that file and checks the same four outputs. The zero input isolates the
 bias, the two basis vectors distinguish the weights, and the training input
-now gives `0.875`. This test uses exact binary fractions and the library and
-extension from the same build. Keep tolerance checks for general trained models.
+now gives `0.875`.
+
+The second case checks whether training after reload updates a hidden layer.
+C++ saves two ReLU neurons and a linear output. At `x = 1.5`, the hidden
+outputs are `[1, 0]` and the prediction is `2.5`. Python takes one step toward
+`1.5` at a learning rate of `1/8`. Only the first hidden neuron is active,
+so the second neuron and its output weight should stay unchanged.
+
+| Component | Before the step | After the step |
+| --- | --- | --- |
+| First hidden output | `a = max(0, x − 0.5)` | `a = max(0, 0.625x − 0.75)` |
+| Second hidden output | `b = max(0, −2x − 1)` | `b = max(0, −2x − 1)` |
+| Prediction | `2a − b + 0.5` | `1.875a − b + 0.375` |
+
+Python checks five inputs before and after the step. At `x = 1` the first
+neuron switches off, while `x = −1` exercises the second neuron. After Python
+saves the result, C++ checks both activations, all seven parameters and the
+five predictions. These two cases use exact binary fractions and a matching
+library and extension. Keep tolerance checks for general trained models.
 
 ### Load a dense model written by an earlier revision
 
