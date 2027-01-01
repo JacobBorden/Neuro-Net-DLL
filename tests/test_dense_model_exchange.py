@@ -1,5 +1,6 @@
 """Exchange fixed dense models between the native library and its Python binding."""
 from importlib.util import module_from_spec, spec_from_file_location
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -63,6 +64,33 @@ class DenseModelExchange(unittest.TestCase):
                          [-0.625, 0.375, 0.375, 0.7265625, 1.3125])
         self.assertTrue(model.save_model("python.json"))
         subprocess.run([self.helper, "verify-relu"], check=True)
+
+    def test_train_softmax_and_return_to_cpp(self):
+        nn = self.nn
+        subprocess.run([self.helper, "write-softmax"], check=True)
+        model = nn.NeuroNet.load_model("cpp.json")
+        self.assertEqual(model.get_input_size(), 2)
+        self.assertEqual(model.get_layer_count(), 1)
+
+        def check_probabilities(trained):
+            for x, y in ((0, 0), (1, 0), (0, -1), (1, -1)):
+                with self.subTest(x=x, y=y, trained=trained):
+                    self.assertTrue(model.set_input(nn.Matrix([[x, y]])))
+                    output = model.get_output()
+                    self.assertEqual((output.rows(), output.cols()), (1, 2))
+                    gap = 1.5 * x + 2 * y + 0.5
+                    if trained:
+                        gap -= 0.25 * (x - y + 1)
+                    first = 1 / (1 + math.exp(-gap))
+                    self.assertAlmostEqual(output.get(0, 0), first, delta=1e-6)
+                    self.assertAlmostEqual(output.get(0, 1), 1 - first, delta=1e-6)
+
+        # At the tie, p - target is [0.5, -0.5]. Each parameter changes by 1/8.
+        check_probabilities(trained=False)
+        model.train([nn.Matrix([[1, -1]])], [nn.Matrix([[0, 1]])], 0.25, 1)
+        check_probabilities(trained=True)
+        self.assertTrue(model.save_model("python.json"))
+        subprocess.run([self.helper, "verify-softmax"], check=True)
 
 
 if __name__ == "__main__":

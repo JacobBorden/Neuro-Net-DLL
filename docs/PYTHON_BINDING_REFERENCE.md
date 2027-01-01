@@ -483,6 +483,26 @@ saves the result, C++ checks both activations, all seven parameters and the
 five predictions. These two cases use exact binary fractions and a matching
 library and extension. Keep tolerance checks for general trained models.
 
+The third case checks the final Softmax layer with a one-hot target. C++
+saves a two-input, two-class model. For input `[x, y]`, the first logit
+minus the second is `1.5x + 2y + 0.5`. At `[1, −1]` the classes tie.
+Python trains once toward `[0, 1]` at rate `1/4`. The cross-entropy gradient
+with respect to the logits is `probabilities − target = [0.5, −0.5]`.
+
+| Parameter | Before the step | After the step |
+| --- | --- | --- |
+| Weights for x | [1, −0.5] | [0.875, −0.375] |
+| Weights for y | [0.5, −1.5] | [0.625, −1.625] |
+| Biases | [0.25, −0.25] | [0.125, −0.125] |
+
+The updated gap is `1.25x + 2.25y + 0.25`. The second class now has
+probability `1 / (1 + exp(−0.75)) ≈ 0.67918` at the training input.
+Python checks both probabilities at four inputs before and after training.
+C++ repeats the four checks after reload with the same absolute tolerance
+of `1e-6`. It also checks the six parameters exactly because adding the
+same offset to both biases would leave every probability unchanged.
+This case covers a single row and a final Softmax layer.
+
 ### Load a dense model written by an earlier revision
 
 This one-layer Sigmoid model was saved by the C++ library at
