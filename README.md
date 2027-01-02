@@ -795,19 +795,21 @@ Before making significant modifications, it's recommended to thoroughly understa
     *   Since the library is built as a static library by default, there's no separate DLL file to distribute or manage at runtime in the same way as a dynamic library. The library's code is linked directly into your executable. If you were to change it to a DLL, then the DLL would need to be accessible at runtime.
 
 *   **CMake Integration (Recommended):**
-    *   If your project uses CMake, you can integrate the NeuroNet library more easily. After building the NeuroNet library (or if you have it as a pre-built package):
-        1.  Ensure CMake can find the NeuroNet library. This might involve setting `CMAKE_PREFIX_PATH` if installed to a non-standard location, or using `find_package` if NeuroNet provided a CMake config file (it currently doesn't, so manual path setup is more likely).
-        2.  Use `find_library` to locate the compiled `neuronet` static library if needed, or directly specify the path to the `.a`/`.lib` file.
-        3.  Use `target_link_libraries` in your `CMakeLists.txt` to link your executable or library against `neuronet`.
-            ```cmake
-            # Example (assuming NeuroNet library is found or path is known)
-            # target_link_libraries(YourTarget PRIVATE path/to/libneuronet.a)
-            ```
-        4.  Use `target_include_directories` to add the path to the NeuroNet header files (e.g., the `src` directory).
-            ```cmake
-            # Example
-            # target_include_directories(YourTarget PRIVATE path/to/neuronet-ga/src)
-            ```
+    *   Install a Release build with `cmake --install build --config Release --prefix /path/to/prefix`.
+        Configure your separate project with `-DCMAKE_PREFIX_PATH=/path/to/prefix`.
+        You can also set `NeuroNet_DIR` to the directory containing `NeuroNetConfig.cmake`
+        (usually `lib/cmake/NeuroNet` or `lib64/cmake/NeuroNet` under the prefix).
+        After defining your executable, use the installed target:
+        ```cmake
+        find_package(NeuroNet CONFIG REQUIRED)
+        target_link_libraries(YourTarget PRIVATE NeuroNet::neuronet)
+        ```
+        The target supplies the static library, headers such as `<neural_network/neuronet.h>`,
+        a C++17 minimum and the C++ OpenMP dependency when enabled in the library.
+        To require this project's version, use `find_package(NeuroNet 0.1.0 EXACT CONFIG REQUIRED)`.
+        The installed version file uses CMake's `ExactVersion` policy. A request for
+        0.0.1 fails even without `EXACT`. Matching versions do not guarantee ABI
+        compatibility between builds. Use a compatible compiler and runtime.
     *   If you are building NeuroNet as part of a larger CMake project (e.g., using `add_subdirectory`), you can directly link against the `neuronet` target:
         ```cmake
         # In your main project's CMakeLists.txt, after add_subdirectory(path/to/neuronet-ga)
@@ -831,6 +833,7 @@ Before making significant modifications, it's recommended to thoroughly understa
 
 This `README.md` provides a general overview of the project. For more detailed information, please refer to the following:
 
+*   [Python dense binding reference](./docs/PYTHON_BINDING_REFERENCE.md): positional calls, safe matrix inputs, and supported operations.
 *   **Module-specific Documentation:**
     *   [Neural Network (`NeuroNet` & `NeuroNetLayer`)](./docs/modules/neural_network.md)
     *   [Genetic Algorithm (`GeneticAlgorithm`)](./docs/modules/optimization.md)
@@ -894,70 +897,64 @@ This `README.md` provides a general overview of the project. For more detailed i
 ## Prerequisites
 
 *   C++ Compiler (supporting C++17 or later)
-*   CMake (version 3.10 or later)
+*   CMake (version 3.15 or later)
+*   For Python bindings, a Python interpreter and matching development headers
 
 ## Building the Project
 
-1.  **Clone the repository:**
-    ```bash
-    git clone <repository_url>
-    cd <repository_name>
-    ```
+From the repository root, build the static library, examples, Python extension and tests:
 
-2.  **Create a build directory:**
-    ```bash
-    mkdir build
-    cd build
-    ```
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
 
-3.  **Configure with CMake:**
-    ```bash
-    cmake ..
-    ```
+Both options default to `ON` and can be set independently. CMake fetches the
+dependencies for enabled options unless you provide their sources locally.
 
-4.  **Build the project (library and tests):**
-    ```bash
-    make 
-    # Or, on Windows with MSVC
-    # cmake --build .
-    ```
-    **Note on OpenMP:** To enable OpenMP for parallelized matrix multiplication, ensure your compiler supports OpenMP and set the appropriate compiler flags (e.g., `/openmp` for MSVC, `-fopenmp` for GCC/Clang). This might be done by modifying the `CMAKE_CXX_FLAGS` in CMake or setting environment variables before configuring.
+* `-DNEURONET_BUILD_PYTHON=OFF` skips pybind11, the extension, its installation
+  and Python tests. The C++ tests still run with `BUILD_TESTING=ON`.
+* `-DBUILD_TESTING=OFF` skips GoogleTest, all test executables and the instrumented
+  matrix benchmarks. The Python extension still builds and installs when enabled.
 
-This will build the `neuronet` static library and the test executables.
+For an offline C++ build and install with neither dependency, use a fresh build
+directory and install prefix so earlier tests or extensions cannot linger:
+
+```sh
+cmake -S . -B build-cpp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DNEURONET_BUILD_PYTHON=OFF
+cmake --build build-cpp --config Release
+cmake --install build-cpp --config Release --prefix /path/to/prefix
+```
+
+The installed CMake target remains `NeuroNet::neuronet`. CMake links OpenMP when
+available on non-MSVC builds. MSVC currently uses the serial implementation.
 
 ## Running Tests
 
-The project includes a suite of unit tests to ensure functionality and correctness. Tests are located in the `tests/` directory, primarily in `tests/test_neuronet.cpp`.
-The tests are built using Google Test.
+After building with `BUILD_TESTING=ON`, run the full suite from the repository root:
 
-**General Steps to Build and Run Tests:**
+```sh
+ctest --test-dir build -C Release --output-on-failure --no-tests=error
+```
 
-1.  Ensure your development environment is set up with a C++ compiler and CMake.
-2.  Navigate to your build directory (or create one if it doesn't exist):
-    ```bash
-    # From the project root
-    mkdir -p build
-    cd build
-    ```
-3.  Configure the project with CMake:
-    ```bash
-    cmake ..
-    ```
-4.  Build the project, including the test executables:
-    ```bash
-    cmake --build . 
-    # Alternatively, use 'make' if that's your build tool
-    # make
-    ```
-5.  Run the tests:
-    *   The primary test executable defined in `tests/CMakeLists.txt` is `test_neuronet`. If compiled successfully, it would be located in the `tests` subdirectory of your build folder.
-    *   `ctest` can be used if the tests are correctly registered with CTest in CMake (which they are):
-        ```bash
-        # From the build directory
-        ctest
-        ```
-        Alternatively, you can run the test executable directly (e.g., `tests/runTests` on Linux/macOS or `tests\Debug\runTests.exe` on Windows, path may vary based on build type).
-The previous mention of Catch2 has been removed as the tests primarily use Google Test.
+With older CTest versions that lack these options, run `ctest -C Release
+--output-on-failure` inside the build directory and check that tests ran.
+
+With Python enabled, CTest includes the binding smoke test, reference examples,
+reference runner, dense C++/Python exchange and documentation link checks.
+On Linux and Windows, CI checks the CTest inventory and JUnit results together.
+Each of these five tests must use the configured interpreter and pass exactly
+once. A disabled or skipped test fails this check.
+The smoke test loads the exact extension built for the selected configuration
+in isolated Python without site initialization. For a direct run of
+`tests/test_pyneuronet.py`, set `PYNEURONET_EXTENSION` to that binary or
+`PYNEURONET_BUILD_DIR` to its directory (default `build`). A missing binary
+does not fall back to an installed copy.
+To select a specific interpreter, use a fresh build directory and pass
+`-DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=/path/to/python` for modern
+discovery or `-DPYTHON_EXECUTABLE=/path/to/python` for classic discovery.
+The tests and default extension install path use the interpreter selected by
+pybind11, recorded as `NEURONET_PYTHON_EXECUTABLE` in the CMake cache.
 
 ## License
 

@@ -7,17 +7,7 @@ project(neuronet VERSION 0.1.0)
 
 include(CTest)
 include(FetchContent)
-enable_testing()
-
-# Google Test
-FetchContent_Declare(
-  googletest
-  URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip # Or a suitable release
-)
-# For Windows: Prevent overriding the parent project's compiler/linker settings
-set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(googletest)
+option(NEURONET_BUILD_PYTHON "Build and install the pyneuronet extension" ON)
 
 include_directories(src)
 
@@ -52,21 +42,16 @@ set(NEURONET_SOURCES
 )
 
 add_library(neuronet STATIC ${NEURONET_SOURCES})
-
-# Keep instrumentation confined to the executable that reports benchmark timings.
-# Header-only matrix operations are compiled by matrix_benchmarks itself; the
-# separately compiled neural-network and GA operations require this companion
-# library to make their ENABLE_BENCHMARKING blocks available as well.
-add_library(neuronet_benchmarks STATIC ${NEURONET_SOURCES})
-target_compile_definitions(neuronet_benchmarks PRIVATE ENABLE_BENCHMARKING)
+target_compile_features(neuronet PUBLIC cxx_std_17)
 
 find_package(OpenMP)
 # MSVC's classic OpenMP runtime rejects the project's size_t induction
 # variables (C3016). Keep OpenMP optional there until those loops are migrated
 # to a signed canonical form; GCC/Clang retain the existing parallel build.
+set(NEURONET_WITH_OPENMP OFF)
 if(OpenMP_CXX_FOUND AND NOT MSVC)
+    set(NEURONET_WITH_OPENMP ON)
     target_link_libraries(neuronet PUBLIC OpenMP::OpenMP_CXX)
-    target_link_libraries(neuronet_benchmarks PUBLIC OpenMP::OpenMP_CXX)
 endif()
 
 # Embed the configured compiler options in benchmark output so runs from
@@ -74,21 +59,61 @@ endif()
 configure_file(examples/benchmark_build_info.h.in
     ${CMAKE_CURRENT_BINARY_DIR}/benchmark_build_info.h @ONLY)
 
-# Pybind11 for Python bindings
-include(FetchContent)
-FetchContent_Declare(
-  pybind11
-  GIT_REPOSITORY https://github.com/pybind/pybind11.git
-  GIT_TAG        v2.11.1
-)
-FetchContent_MakeAvailable(pybind11)
+if(NEURONET_BUILD_PYTHON)
+    FetchContent_Declare(
+      pybind11
+      GIT_REPOSITORY https://github.com/pybind/pybind11.git
+      GIT_TAG        v2.11.1
+    )
+    FetchContent_MakeAvailable(pybind11)
 
-pybind11_add_module(pyneuronet src/python_bindings/pyneuronet.cpp)
-target_link_libraries(pyneuronet PRIVATE neuronet)
+    # FindPython exports an interpreter target from pybind11's directory.
+    # Classic discovery uses PYTHON_EXECUTABLE. Resolve this before GoogleTest
+    # can discover a different Python for its own scripts.
+    if(TARGET Python::Interpreter)
+        get_target_property(_binding_python Python::Interpreter IMPORTED_LOCATION)
+    elseif(TARGET Python3::Interpreter)
+        get_target_property(_binding_python Python3::Interpreter IMPORTED_LOCATION)
+    else()
+        set(_binding_python "${PYTHON_EXECUTABLE}")
+    endif()
+    if(NOT _binding_python)
+        message(FATAL_ERROR "Could not identify the Python interpreter selected by pybind11")
+    endif()
+    set(NEURONET_PYTHON_EXECUTABLE "${_binding_python}" CACHE INTERNAL
+        "Interpreter for pyneuronet tests and installation")
 
-# Register the smoke test after pybind11 selects the Python interpreter used
-# to build the extension. This keeps CTest on the same Python ABI.
-add_subdirectory(tests)
+    pybind11_add_module(pyneuronet src/python_bindings/pyneuronet.cpp)
+    target_link_libraries(pyneuronet PRIVATE neuronet)
+else()
+    unset(NEURONET_PYTHON_EXECUTABLE CACHE)
+endif()
+
+if(BUILD_TESTING)
+    # Google Test
+    FetchContent_Declare(
+      googletest
+      URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip
+    )
+    # For Windows: Prevent overriding the parent project's compiler/linker settings
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+
+    # Keep instrumentation confined to the executable that reports benchmark timings.
+    # Header-only matrix operations are compiled by matrix_benchmarks itself; the
+    # separately compiled neural-network and GA operations require this companion
+    # library to make their ENABLE_BENCHMARKING blocks available as well.
+    add_library(neuronet_benchmarks STATIC ${NEURONET_SOURCES})
+    target_compile_definitions(neuronet_benchmarks PRIVATE ENABLE_BENCHMARKING)
+
+    if(NEURONET_WITH_OPENMP)
+        target_link_libraries(neuronet_benchmarks PUBLIC OpenMP::OpenMP_CXX)
+    endif()
+
+    # Register Python tests after pybind11 selects the extension's interpreter.
+    add_subdirectory(tests)
+endif()
 
 # Example executables
 add_executable(BasicUsageExport examples/basic_usage_export.cpp)
@@ -112,23 +137,39 @@ install(TARGETS neuronet
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    INCLUDES DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/neuronet"
 )
 
-if(NOT DEFINED NEURONET_PYTHON_INSTALL_DIR)
-    set(NEURONET_PYTHON_EXECUTABLE "")
-    foreach(PYTHON_EXECUTABLE_CANDIDATE Python3_EXECUTABLE Python_EXECUTABLE PYTHON_EXECUTABLE)
-        if(DEFINED ${PYTHON_EXECUTABLE_CANDIDATE} AND NOT NEURONET_PYTHON_EXECUTABLE)
-            set(NEURONET_PYTHON_EXECUTABLE "${${PYTHON_EXECUTABLE_CANDIDATE}}")
-        endif()
-    endforeach()
+include(CMakePackageConfigHelpers)
+set(NEURONET_CONFIG_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/NeuroNet")
+configure_package_config_file(cmake/NeuroNetConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfig.cmake"
+    INSTALL_DESTINATION "${NEURONET_CONFIG_DIR}"
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY ExactVersion
+)
+install(EXPORT NeuroNetTargets
+    NAMESPACE NeuroNet::
+    DESTINATION "${NEURONET_CONFIG_DIR}"
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/NeuroNetConfigVersion.cmake"
+    DESTINATION "${NEURONET_CONFIG_DIR}"
+)
 
-    if(NEURONET_PYTHON_EXECUTABLE)
-        execute_process(
-            COMMAND ${NEURONET_PYTHON_EXECUTABLE} -c "import sysconfig; print(sysconfig.get_path('platlib', vars={'base':'','platbase':''}).lstrip('/'))"
-            OUTPUT_VARIABLE NEURONET_DETECTED_PYTHON_INSTALL_DIR
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-        )
-    endif()
+if(NEURONET_BUILD_PYTHON AND NOT DEFINED NEURONET_PYTHON_INSTALL_DIR)
+    execute_process(
+        # Windows sysconfig returns a leading backslash. Normalize it before
+        # stripping the root so the cached PATH remains relative to --prefix.
+        COMMAND "${NEURONET_PYTHON_EXECUTABLE}" -I -S -c
+            "import pathlib, sysconfig; print(pathlib.Path(sysconfig.get_path('platlib', vars={'base':'','platbase':''})).as_posix().lstrip('/'))"
+        OUTPUT_VARIABLE NEURONET_DETECTED_PYTHON_INSTALL_DIR
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
 
     if(NEURONET_DETECTED_PYTHON_INSTALL_DIR)
         set(NEURONET_PYTHON_INSTALL_DIR "${NEURONET_DETECTED_PYTHON_INSTALL_DIR}")
@@ -148,11 +189,13 @@ if(NOT DEFINED NEURONET_PYTHON_INSTALL_DIR)
         set(NEURONET_PYTHON_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}")
     endif()
 endif()
-set(NEURONET_PYTHON_INSTALL_DIR "${NEURONET_PYTHON_INSTALL_DIR}" CACHE PATH "Install destination for the pyneuronet Python extension")
+if(NEURONET_BUILD_PYTHON)
+    set(NEURONET_PYTHON_INSTALL_DIR "${NEURONET_PYTHON_INSTALL_DIR}" CACHE PATH "Install destination for the pyneuronet Python extension")
 
-install(TARGETS pyneuronet
-    LIBRARY DESTINATION ${NEURONET_PYTHON_INSTALL_DIR}
-)
+    install(TARGETS pyneuronet
+        LIBRARY DESTINATION ${NEURONET_PYTHON_INSTALL_DIR}
+    )
+endif()
 
 # Install public headers
 install(DIRECTORY src/
