@@ -1,10 +1,22 @@
 cmake_minimum_required(VERSION 3.15)
 project(NeuroNetConsumer LANGUAGES CXX)
 
+# Take the expected version from the producer, independently of the install.
+if(NOT NEURONET_EXPECTED_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+    message(FATAL_ERROR "Pass the producer's major.minor.patch as NEURONET_EXPECTED_VERSION")
+endif()
+
 # Only search this install, even if the host already has NeuroNet.
 unset(NeuroNet_DIR CACHE)
-find_package(NeuroNet CONFIG REQUIRED PATHS "${NEURONET_PREFIX}"
-    PATH_SUFFIXES lib64/cmake/NeuroNet NO_DEFAULT_PATH)
+set(search_paths PATHS "${NEURONET_PREFIX}" PATH_SUFFIXES lib64/cmake/NeuroNet NO_DEFAULT_PATH)
+
+# A lower request without EXACT would succeed under AnyNewerVersion.
+find_package(NeuroNet 0.0.1 QUIET CONFIG ${search_paths})
+if(NeuroNet_FOUND)
+    message(FATAL_ERROR "NeuroNet ${NeuroNet_VERSION} unexpectedly accepted 0.0.1")
+endif()
+find_package(NeuroNet ${NEURONET_EXPECTED_VERSION} EXACT CONFIG REQUIRED ${search_paths})
+message(STATUS "Verified NeuroNet ${NeuroNet_VERSION} at ${NeuroNet_CONFIG}")
 
 add_executable(exchange ../dense_model_exchange.cpp)
 target_link_libraries(exchange PRIVATE NeuroNet::neuronet)

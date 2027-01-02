@@ -60,6 +60,7 @@ jobs:
         import sysconfig
         print(sysconfig.get_path("platlib", vars={"base": "", "platbase": ""}).lstrip("/"))
         ')
+        version="$(sed -n 's/^CMAKE_PROJECT_VERSION:[^=]*=//p' build/CMakeCache.txt)"
         verify_install() {
           echo "Checking pyneuronet in $1/$platlib"
           PYNEURONET_BUILD_DIR="$1/$platlib" "$python" -I -S -O \
@@ -69,7 +70,8 @@ jobs:
         verify_exchange() {
           consumer="$(mktemp -d "$stage/consumer.XXXXXX")"
           cmake -S tests/installed_consumer -B "$consumer" -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-            -DNEURONET_PREFIX="$1" -DPYNEURONET_DIR="$2" -DPYTHON_EXECUTABLE="$python"
+            -DNEURONET_PREFIX="$1" -DNEURONET_EXPECTED_VERSION="$version" \
+            -DPYNEURONET_DIR="$2" -DPYTHON_EXECUTABLE="$python"
           cmake --build "$consumer" --config "$BUILD_TYPE"
           ctest --test-dir "$consumer" -C "$BUILD_TYPE" --output-on-failure --no-tests=error
         }
@@ -107,7 +109,6 @@ jobs:
           exit 1
         fi
         deb="${debs[0]}"
-        version="$(sed -n 's/^CMAKE_PROJECT_VERSION:[^=]*=//p' build/CMakeCache.txt)"
         arch="$(dpkg --print-architecture)"
         dpkg-deb --field "$deb" Package Version Architecture Depends
         if [[ -z "$version" || -z "$arch" ||
@@ -171,6 +172,9 @@ jobs:
         if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
           throw 'CMake did not record an available NEURONET_PYTHON_EXECUTABLE'
         }
+        $versionEntry = Select-String -LiteralPath build/CMakeCache.txt -Pattern '^CMAKE_PROJECT_VERSION:[^=]*=(.+)$'
+        if ($null -eq $versionEntry) { throw 'Missing CMake project version' }
+        $version = $versionEntry.Matches[0].Groups[1].Value
         function Test-StagedInstall([string]$directory) {
           # Check before installing so a rooted destination cannot bypass --prefix.
           $entry = Select-String -LiteralPath build/CMakeCache.txt -Pattern '^NEURONET_PYTHON_INSTALL_DIR:PATH=(.*)$'
@@ -188,6 +192,7 @@ jobs:
 
           $consumer = Join-Path $env:RUNNER_TEMP ('neuronet-consumer.' + [guid]::NewGuid())
           cmake -S tests/installed_consumer -B $consumer "-DNEURONET_PREFIX:PATH=$stage" `
+            "-DNEURONET_EXPECTED_VERSION=$version" `
             "-DPYNEURONET_DIR:PATH=$env:PYNEURONET_BUILD_DIR" "-DPYTHON_EXECUTABLE:FILEPATH=$python"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build $consumer --config $env:BUILD_TYPE

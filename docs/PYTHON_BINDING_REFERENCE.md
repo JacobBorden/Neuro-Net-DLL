@@ -824,8 +824,10 @@ for the extension so it lands in `python/` under the temporary prefix.
     cmake --install "$stage/build" --prefix "$stage/install"
     OMP_NUM_THREADS=1 PYNEURONET_BUILD_DIR="$stage/install/python" \
         "$python" -I -S -O tests/test_python_reference.py docs/PYTHON_BINDING_REFERENCE.md
+    version="$(sed -n 's/^CMAKE_PROJECT_VERSION:[^=]*=//p' "$stage/build/CMakeCache.txt")"
     cmake -S tests/installed_consumer -B "$stage/consumer" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release -DNEURONET_PREFIX="$stage/install" \
+        -DNEURONET_EXPECTED_VERSION="$version" \
         -DPYNEURONET_DIR="$stage/install/python" -DPYTHON_EXECUTABLE="$python"
     cmake --build "$stage/consumer"
     OMP_NUM_THREADS=1 ctest --test-dir "$stage/consumer" --output-on-failure --no-tests=error
@@ -837,7 +839,9 @@ Here it points to the staged install. The runner verifies the imported module's
 path and executes the training and reload examples against that installation.
 
 The [separate CMake project](../tests/installed_consumer/CMakeLists.txt) looks
-for NeuroNet under the specified prefix. It builds the C++ helper by linking
+for NeuroNet under the specified prefix. It checks that CMake rejects an older
+request (0.0.1) even without `EXACT`, then requires the exact version from the
+producer's build cache. It builds the C++ helper by linking
 only `NeuroNet::neuronet`, then runs the [model exchange](#exchange-a-model-between-c-and-python)
 with the installed extension. CI runs this consumer against staged installs on
 Linux and Windows, plus the extracted TGZ and DEB payloads on Linux.

@@ -806,8 +806,10 @@ Before making significant modifications, it's recommended to thoroughly understa
         ```
         The target supplies the static library, headers such as `<neural_network/neuronet.h>`,
         a C++17 minimum and the C++ OpenMP dependency when enabled in the library.
-        Use a compatible compiler and runtime. The package version follows the CMake
-        project version and does not guarantee ABI compatibility between builds.
+        To require this project's version, use `find_package(NeuroNet 0.1.0 EXACT CONFIG REQUIRED)`.
+        The installed version file uses CMake's `ExactVersion` policy. A request for
+        0.0.1 fails even without `EXACT`. Matching versions do not guarantee ABI
+        compatibility between builds. Use a compatible compiler and runtime.
     *   If you are building NeuroNet as part of a larger CMake project (e.g., using `add_subdirectory`), you can directly link against the `neuronet` target:
         ```cmake
         # In your main project's CMakeLists.txt, after add_subdirectory(path/to/neuronet-ga)
